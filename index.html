@@ -842,7 +842,7 @@ function viewImport(){
   return h;
 }
 function backupData(){return {kind:'client-performance-lab',v:1,exported:new Date().toISOString(),clients:S.clients,fp:S.fp,programs:S.lib,blocks:S.blocks,k1080:S.k1080,sync:S.sync,settings:S.set};}
-function viewSettings(){return viewSettings0()+'<div class="card"><h3>Backup and move your data</h3><div class="note">Download everything (clients, workouts, programs, blocks, force plate, 1080, synced data, settings) as one file. Restore it in another copy of the app, such as the GitHub version on your phone. Restoring adds to or replaces matching records; it never deletes anything.</div><div class="row" style="margin-top:8px"><button class="btn pri" type="button" data-act="bkDown">Download backup</button><label class="btn" for="bkf" style="display:inline-flex;align-items:center">Restore from backup</label><input id="bkf" type="file" accept=".json,application/json" style="position:absolute;left:-9999px"></div></div>';}
+function viewSettings(){return viewSettings0()+'<div class="card"><h3>Backup and move your data</h3><div class="note">Download everything (clients, workouts, programs, blocks, force plate, 1080, synced data, settings) as one file. Restore it in another copy of the app, such as the GitHub version on your phone. Restoring adds to or replaces matching records; it never deletes anything.</div><div class="row" style="margin-top:8px"><button class="btn pri" type="button" data-act="bkDown">Download backup</button><label class="btn" for="bkf" style="display:inline-flex;align-items:center">Restore from backup</label><input id="bkf" type="file" accept=".json,application/json" style="position:absolute;left:-9999px"></div></div>'+(sb&&S.user?'<div class="card"><h3>Account</h3><div class="note">Signed in as '+esc(S.user)+'. Your data is saved online and syncs to every device you sign in on.</div><div class="row" style="margin-top:8px"><button class="btn" type="button" data-act="signOut">Sign out</button></div></div>':'');}
 function viewSettings0(){
   const s=S.set;
   return '<div class="head"><div><h2>Settings</h2></div></div><div class="card"><div class="form"><label class="f">Groups (comma-separated)<input id="stGroups" value="'+esc(s.groups.join(', '))+'"></label><label class="f">Default session (min)<input id="stMin" type="number" value="'+s.sessionMin+'"></label><label class="f">Units<select id="stUnit"><option'+(s.unit==='lb'?' selected':'')+'>lb</option><option'+(s.unit==='kg'?' selected':'')+'>kg</option></select></label><label class="f">Baseline = last N test days<input id="stBase" type="number" min="3" value="'+s.baseN+'"></label><label class="f">SWC × SD<input id="stSwc" type="number" step="0.1" value="'+s.swc+'"></label></div>'
@@ -854,6 +854,7 @@ function viewSettings0(){
 
 /* ---------- render & events ---------- */
 function render(){
+  if(S.auth){$('#tabs').innerHTML='';$('#counts').innerHTML='';$('#view').innerHTML=authHTML();return;}
   const VIEWS={brief:viewBrief,build:viewBuild,session:viewSession,client:viewClient,workout:viewWorkout,run:viewRun,ams:viewAms,loadmon:viewLoadmon,volume:viewVolume,fpdash:viewFpdash,heat:viewHeat,library:viewLibrary,blocks:viewBlocks,wear:viewWear,lead:viewLead,import:viewImport,settings:viewSettings};
   S.view=(location.hash||'#brief').slice(1);if(S.view==='roster')S.view='brief';if(!VIEWS[S.view])S.view='brief';const tabOn=PARENT[S.view]||S.view;
   $('#tabs').innerHTML=TABS.map(t=>'<a href="#'+t[0]+'" class="'+(t[0]===tabOn?'on':'')+'">'+t[1]+'</a>').join('');
@@ -865,6 +866,8 @@ function render(){
   drawCharts();
 }
 function cur(){return S.clients[S.cid];}
+document.addEventListener('submit',e=>{if(e.target.id==='authForm'){e.preventDefault();sbAuthSubmit();}});
+document.addEventListener('click',e=>{const au=e.target.closest&&e.target.closest('[data-au]');if(au){e.preventDefault();S.auth={mode:au.dataset.au,email:(S.auth||{}).email};render();}});
 document.addEventListener('click',e=>{
   const b=e.target.closest('button,a[data-open],a[data-wopen],a[data-rw],a[data-bt],[data-bday]');if(!b)return;const d=b.dataset;
   if(d.bt){S.bT=d.bt;S.bDay=null;return;}
@@ -940,6 +943,7 @@ document.addEventListener('click',e=>{
   if(a==='addSprint'){const c=cur();const t=+$('#spV').value;if(!t){toast('Add a time');return;}c.sprints=c.sprints||[];c.sprints.push({id:uid(),date:$('#lDate').value,test:$('#spT').value,t});saveClient(c);render();toast('Sprint added');}
   if(a==='delClient'){if(b.dataset.armed){const n=cur().name;delClient(S.cid);S.cid=null;location.hash='roster';toast(n+' deleted');}else{b.dataset.armed='1';b.textContent='Tap again to delete '+cur().name;}}
   if(a==='connSync'){syncClient(S.cid,true);return;}
+  if(a==='signOut'){sb.auth.signOut().then(()=>location.reload());return;}
   if(a==='bkDown'){const data=JSON.stringify(backupData());const f='client-performance-lab-backup-'+todayISO()+'.json';
     if(dl)dl.save({filename:f,data}).then(()=>toast('Backup ready')).catch(()=>toast('Download cancelled'));else{const u=URL.createObjectURL(new Blob([data],{type:'application/json'}));const x=document.createElement('a');x.href=u;x.download=f;document.body.appendChild(x);x.click();x.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);toast('Backup downloaded');}return;}
   if(a==='kCancel'){S.kImp=null;render();return;}
@@ -1031,12 +1035,50 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
   if(ch){saveSet();toast('Settings saved');}
 });
 addEventListener('hashchange',render);
+/* ---------- Supabase (used only outside Claude, e.g. the GitHub Pages app) ---------- */
+const SB_URL='https://pkycnrehjtpzathfmyiu.supabase.co',SB_KEY='sb_publishable_lpDuILJvTPVpfmjDG6NywQ_Q7Z4VhXs';
+let sb=null;
+function sbDB(c){
+  const snapOf=rows=>({docs:rows.map(r=>({id:r.path.split('/')[1],data:()=>r.data})),metadata:{fromCache:false,hasPendingWrites:false}});
+  const subs=[];let chan=null,tmr={};
+  function ensureChan(){if(chan)return;chan=c.channel('docs-live').on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>{const path=(p.new&&p.new.path)||(p.old&&p.old.path)||'';const coll=path.split('/')[0];subs.forEach(s=>{if(!coll||s.coll===coll){clearTimeout(tmr[s.key]);tmr[s.key]=setTimeout(s.load,300);}});}).subscribe();}
+  return {
+    collection(name){return {onSnapshot(cb,err){const s={coll:name,key:'c:'+name,load:async()=>{const {data,error}=await c.from('docs').select('path,data').eq('coll',name);if(error){err&&err({code:error.code||error.message});return;}cb(snapOf(data||[]));}};subs.push(s);ensureChan();s.load();return ()=>{};}};},
+    doc(path){const [coll]=path.split('/');return {
+      async set(obj){const {error}=await c.from('docs').upsert({path,data:obj});if(error)throw {code:error.code||error.message};},
+      async delete(){const {error}=await c.from('docs').delete().eq('path',path);if(error)throw {code:error.code||error.message};},
+      onSnapshot(cb,err){const s={coll,key:'d:'+path,load:async()=>{const {data,error}=await c.from('docs').select('data').eq('path',path).maybeSingle();if(error){err&&err({code:error.code});return;}cb({exists:!!data,data:()=>data?data.data:undefined});}};subs.push(s);ensureChan();s.load();return ()=>{};}};}};}
+function authHTML(){const a=S.auth||{};const mode=a.mode||'in';
+  const t={in:'Sign in',up:'Create your account',reset:'Reset your password',newpw:'Choose a new password'}[mode];
+  let h='<div class="card" style="max-width:420px;margin:24px auto"><h2 style="margin-top:0">'+t+'</h2>';
+  if(a.msg)h+='<div class="'+(a.ok?'note':'alert')+'" style="margin-bottom:10px">'+esc(a.msg)+'</div>';
+  h+='<form id="authForm" class="form" style="grid-template-columns:1fr">'+(mode!=='newpw'?'<label class="f">Email<input id="auE" type="email" autocomplete="email" required value="'+esc(a.email||'')+'"></label>':'')+(mode!=='reset'?'<label class="f">Password<input id="auP" type="password" autocomplete="'+(mode==='in'?'current-password':'new-password')+'" minlength="8" required></label>':'')+'<button class="btn pri" type="submit"'+(a.busy?' disabled':'')+'>'+(a.busy?'One moment…':{in:'Sign in',up:'Create account',reset:'Email me a reset link',newpw:'Save password'}[mode])+'</button></form>';
+  h+='<div class="row" style="margin-top:10px;gap:14px">'+(mode==='in'?'<a href="#" data-au="up">Create an account</a><a href="#" data-au="reset">Forgot password?</a>':mode!=='newpw'?'<a href="#" data-au="in">Back to sign in</a>':'')+'</div></div>';
+  return h;}
+async function sbAuthSubmit(){const a=S.auth=S.auth||{};const mode=a.mode||'in';const em=($('#auE')||{}).value,pw=($('#auP')||{}).value;a.email=em||a.email;a.busy=true;a.msg='';render();
+  const here=location.origin+location.pathname;let r;
+  if(mode==='in')r=await sb.auth.signInWithPassword({email:em,password:pw});
+  if(mode==='up'){r=await sb.auth.signUp({email:em,password:pw,options:{emailRedirectTo:here}});if(!r.error&&!r.data.session){a.busy=false;a.mode='in';a.ok=true;a.msg='Check your email and tap the confirmation link, then come back here and sign in.';render();return;}}
+  if(mode==='reset'){r=await sb.auth.resetPasswordForEmail(em,{redirectTo:here});if(!r.error){a.busy=false;a.ok=true;a.msg='If that email has an account, a reset link is on its way. Open it, choose a new password, then sign in here.';render();return;}}
+  if(mode==='newpw'){r=await sb.auth.updateUser({password:pw});if(!r.error){a.busy=false;a.mode='in';a.ok=true;a.msg='Password saved. Sign in with it now.';await sb.auth.signOut();render();return;}}
+  a.busy=false;if(r&&r.error){a.ok=false;a.msg=/invalid login/i.test(r.error.message)?'That email and password don’t match.':/not confirmed/i.test(r.error.message)?'Confirm your email first: tap the link we sent you.':r.error.message;render();}}
+async function sbStart(){
+  try{const m=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');sb=m.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});}
+  catch(e){return false;}
+  sb.auth.onAuthStateChange((ev,session)=>{if(ev==='PASSWORD_RECOVERY'){S.auth={mode:'newpw'};render();}else if(ev==='SIGNED_IN'&&S.auth&&S.auth.mode!=='newpw'&&!db){location.reload();}});
+  const {data}=await sb.auth.getSession();
+  if(!data.session||/type=recovery/.test(location.hash)){S.auth=S.auth||{mode:/type=recovery/.test(location.hash)?'newpw':'in'};render();return 'auth';}
+  const {data:ok}=await sb.rpc('is_coach');if(!ok){S.auth={mode:'in',msg:'Signed in as '+data.session.user.email+', but this app is set up for your coach account. Sign in with that email.'};await sb.auth.signOut();render();return 'auth';}
+  db=sbDB(sb);S.user=data.session.user.email;return true;}
+
 async function boot(){
   render();
   if(window.claude&&window.claude.use){try{db=await window.claude.use('db');}catch(x){db=null;}try{dl=await window.claude.use('downloads');}catch(x){dl=null;}try{mcp=await window.claude.use('mcp');}catch(x){mcp=null;}}
+  else if(/^https?:$/.test(location.protocol)&&!/[?&]local=1/.test(location.search)){const r=await sbStart();if(r==='auth')return;if(r===false){$('#tagline').textContent='Can’t reach your online database right now. Check your connection and reopen the app.';return;}S.auth=null;$('#tagline').textContent='Synced across your devices · '+S.user;}
   if(!db){try{Object.keys(localStorage).forEach(k=>{if(k.startsWith('cpl:c:')){const c=JSON.parse(localStorage.getItem(k));S.clients[c.id]=c;}if(k.startsWith('cpl:fp:'))S.fp[k.slice(7)]=JSON.parse(localStorage.getItem(k)).rows||[];if(k.startsWith('cpl:p:')){const q=JSON.parse(localStorage.getItem(k));S.lib[q.id]=q;}if(k.startsWith('cpl:b:')){const q=JSON.parse(localStorage.getItem(k));S.blocks[q.id]=q;}if(k.startsWith('cpl:k:'))S.k1080[k.slice(6)]=JSON.parse(localStorage.getItem(k)).rows||[];if(k.startsWith('cpl:sync:')){S.sync[k.slice(9)]=JSON.parse(localStorage.getItem(k));}});const s=localStorage.getItem('cpl:set');if(s)S.set=Object.assign(S.set,JSON.parse(s));}catch(x){}
-    $('#tagline').textContent='Saved on this device. Settings → Backup moves or protects your data.';render();return;}
+    $('#tagline').textContent='Saved on this device only (offline copy).';render();return;}
   const timer=setTimeout(()=>{$('#tagline').textContent='Your saved data can’t be reached yet; edits will sync when it can.';},10000);
+  if(sb)render();
   db.collection('clients').onSnapshot(s=>{if(!s.metadata.fromCache)clearTimeout(timer);s.docs.forEach(d=>{if(!saveT[d.id])S.clients[d.id]=JSON.parse(JSON.stringify(d.data()));});Object.keys(S.clients).forEach(id=>{if(!s.docs.some(d=>d.id===id)&&!s.metadata.hasPendingWrites&&!s.metadata.fromCache)delete S.clients[id];});render();},e=>{$('#tagline').textContent='Sync stopped ('+e.code+'). Reload to reconnect.';});
   db.collection('sync').onSnapshot(s=>{s.docs.forEach(d=>{if(S.syncing!==d.id)S.sync[d.id]=JSON.parse(JSON.stringify(d.data()));});render();},()=>{});
   db.collection('blocks').onSnapshot(s=>{s.docs.forEach(d=>{if(!saveT['b:'+d.id])S.blocks[d.id]=JSON.parse(JSON.stringify(d.data()));});Object.keys(S.blocks).forEach(id=>{if(!s.docs.some(d=>d.id===id)&&!s.metadata.hasPendingWrites&&!s.metadata.fromCache)delete S.blocks[id];});render();},()=>{});

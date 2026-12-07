@@ -19,10 +19,11 @@ It opens full screen with its own icon and works offline.
 
 ## Where data is stored
 
-In this version, data is saved **in the browser on that device**. Your phone and laptop don't sync with each other, and clients only see what is on their own phone.
+Data is saved in a Supabase database (project `client-performance-lab`) and syncs live to every device you sign in on.
 
-- Move data between devices or from the Claude version: **Settings → Download backup**, then **Restore from backup** on the other device.
-- Back up regularly. Clearing Safari/Chrome website data, or iPhone removing data from a home-screen app you haven't opened in weeks, erases it.
+- Sign in with email and password. Only the coach email listed in the database's `coach_emails` table can read or write anything.
+- First time: create your account in the app, confirm the email, sign in, then **Settings → Restore from backup** with a backup downloaded from the Claude version.
+- Add `?local=1` to the address to use an offline, this-device-only copy instead.
 
 Garmin / TrainingPeaks / Strava sync only works in the Claude-hosted version (it uses your Claude connectors). Imported history comes across in backups.
 
