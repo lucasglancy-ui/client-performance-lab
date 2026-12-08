@@ -319,6 +319,7 @@ function viewClient(){
   h+='<div class="card"><h3>Recent entries</h3>'+(ent.length?'<div class="scroll"><table><tbody>'+ent.map(e=>'<tr><td style="white-space:nowrap">'+fmtD(e.d)+'</td><td>'+esc(e.t)+'</td><td class="n">'+esc(e.v)+'</td><td class="n">'+(e.k==='w'?'<a class="btn sm" style="text-decoration:none" href="#workout" data-wopen="'+esc(e.id)+'">Open</a>':'<button class="btn sm" type="button" data-del="'+e.k+'|'+esc(e.id)+'">Remove</button>')+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty">Nothing logged yet.</div>')+'</div>';
   // profile
   h+='<div class="card"><h3>Profile</h3><div class="form" style="margin-top:8px"><label class="f">Name<input data-p="name" value="'+esc(c.name)+'"></label><label class="f">Type<select data-p="type">'+Object.keys(TYPES).map(k=>'<option value="'+k+'"'+(c.type===k?' selected':'')+'>'+TYPES[k]+'</option>').join('')+'</select></label><label class="f">Group<select data-p="group"><option value="">—</option>'+S.set.groups.map(g=>'<option'+(c.group===g?' selected':'')+'>'+esc(g)+'</option>').join('')+'</select></label><label class="f">Sport or goal<input data-p="sport" value="'+esc(c.sport||'')+'"></label><label class="f"><span><input type="checkbox" data-p="wellness"'+(c.wellness?' checked':'')+'> Check-ins on</span><span class="note" style="font-weight:400">'+(c.type==='teen'?'Only with a parent’s OK':'Sleep, soreness, energy, mood')+'</span></label>'+(c.type!=='teen'?'<label class="f"><span><input type="checkbox" data-p="connected"'+(c.connected?' checked':'')+'> Connected data</span><span class="note" style="font-weight:400">Pulls Garmin, TrainingPeaks and Strava from the accounts connected to your Claude, so use it on your own profile only.</span></label>':'')+'</div><label class="f" style="margin-top:10px">Coach notes<textarea data-p="notes">'+esc(c.notes||'')+'</textarea></label><div class="row" style="margin-top:10px"><button class="btn" type="button" data-act="delClient">Delete client</button></div></div>';
+  h+=accessCard(c);
   return h;
 }
 
@@ -854,7 +855,7 @@ function viewSettings0(){
 
 /* ---------- render & events ---------- */
 function render(){
-  if(S.auth){$('#tabs').innerHTML='';$('#counts').innerHTML='';$('#view').innerHTML=authHTML();return;}
+  if(S.auth||S.cmode){$('#tabs').innerHTML='';$('#counts').innerHTML='';const sn=document.querySelector('#subnav');if(sn)sn.innerHTML='';$('#view').innerHTML=S.auth?authHTML():clientHTML();return;}
   const VIEWS={brief:viewBrief,build:viewBuild,session:viewSession,client:viewClient,workout:viewWorkout,run:viewRun,ams:viewAms,loadmon:viewLoadmon,volume:viewVolume,fpdash:viewFpdash,heat:viewHeat,library:viewLibrary,blocks:viewBlocks,wear:viewWear,lead:viewLead,import:viewImport,settings:viewSettings};
   S.view=(location.hash||'#brief').slice(1);if(S.view==='roster')S.view='brief';if(!VIEWS[S.view])S.view='brief';const tabOn=PARENT[S.view]||S.view;
   $('#tabs').innerHTML=TABS.map(t=>'<a href="#'+t[0]+'" class="'+(t[0]===tabOn?'on':'')+'">'+t[1]+'</a>').join('');
@@ -867,7 +868,7 @@ function render(){
 }
 function cur(){return S.clients[S.cid];}
 document.addEventListener('submit',e=>{if(e.target.id==='authForm'){e.preventDefault();sbAuthSubmit();}});
-document.addEventListener('click',e=>{const au=e.target.closest&&e.target.closest('[data-au]');if(au){e.preventDefault();S.auth={mode:au.dataset.au,email:(S.auth||{}).email};render();}});
+document.addEventListener('click',e=>{const au=e.target.closest&&e.target.closest('[data-au]');if(au&&au.dataset.au==='signout'){e.preventDefault();sb.auth.signOut().then(()=>location.href=location.pathname);return;}if(au){e.preventDefault();S.auth={mode:au.dataset.au,email:(S.auth||{}).email};render();}});
 document.addEventListener('click',e=>{
   const b=e.target.closest('button,a[data-open],a[data-wopen],a[data-rw],a[data-bt],[data-bday]');if(!b)return;const d=b.dataset;
   if(d.bt){S.bT=d.bt;S.bDay=null;return;}
@@ -943,6 +944,7 @@ document.addEventListener('click',e=>{
   if(a==='addSprint'){const c=cur();const t=+$('#spV').value;if(!t){toast('Add a time');return;}c.sprints=c.sprints||[];c.sprints.push({id:uid(),date:$('#lDate').value,test:$('#spT').value,t});saveClient(c);render();toast('Sprint added');}
   if(a==='delClient'){if(b.dataset.armed){const n=cur().name;delClient(S.cid);S.cid=null;location.hash='roster';toast(n+' deleted');}else{b.dataset.armed='1';b.textContent='Tap again to delete '+cur().name;}}
   if(a==='connSync'){syncClient(S.cid,true);return;}
+  if(a==='accNew'||a==='accShare'||a==='accRevoke'){accAction(a,b);return;}
   if(a==='signOut'){sb.auth.signOut().then(()=>location.reload());return;}
   if(a==='bkDown'){const data=JSON.stringify(backupData());const f='client-performance-lab-backup-'+todayISO()+'.json';
     if(dl)dl.save({filename:f,data}).then(()=>toast('Backup ready')).catch(()=>toast('Download cancelled'));else{const u=URL.createObjectURL(new Blob([data],{type:'application/json'}));const x=document.createElement('a');x.href=u;x.download=f;document.body.appendChild(x);x.click();x.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);toast('Backup downloaded');}return;}
@@ -1050,12 +1052,14 @@ function sbDB(c){
       onSnapshot(cb,err){const s={coll,key:'d:'+path,load:async()=>{const {data,error}=await c.from('docs').select('data').eq('path',path).maybeSingle();if(error){err&&err({code:error.code});return;}cb({exists:!!data,data:()=>data?data.data:undefined});}};subs.push(s);ensureChan();s.load();return ()=>{};}};}};}
 function authHTML(){const a=S.auth||{};const mode=a.mode||'in';
   const t={in:'Sign in',up:'Create your account',reset:'Reset your password',newpw:'Choose a new password'}[mode];
-  let h='<div class="card" style="max-width:420px;margin:24px auto"><h2 style="margin-top:0">'+t+'</h2>';
+  const inv=S.inviteCode;if(mode==='code')return '<div class="card" style="max-width:420px;margin:24px auto"><h2 style="margin-top:0">Connect to your coach</h2>'+(a.msg?'<div class="alert" style="margin-bottom:10px">'+esc(a.msg)+'</div>':'')+'<div class="note">You’re signed in as '+esc(a.email||'')+'. Enter the invite code from your coach’s link.</div><form id="authForm" class="form" style="grid-template-columns:1fr;margin-top:10px"><label class="f">Invite code<input id="auC" autocapitalize="characters" autocomplete="one-time-code" required value="'+esc(inv||'')+'"></label><button class="btn pri" type="submit"'+(a.busy?' disabled':'')+'>Connect</button></form><div class="row" style="margin-top:10px"><a href="#" data-au="signout">Sign out</a></div></div>';
+  let h='<div class="card" style="max-width:420px;margin:24px auto">'+(inv&&mode!=='newpw'?'<div class="note" style="margin-bottom:10px;padding:8px 10px;border-radius:8px;background:light-dark(#fff4ec,#2a1d14)">Your coach invited you. '+(mode==='up'?'Create your account':'Sign in')+' and you’ll see the workouts they assign you.</div>':'')+'<h2 style="margin-top:0">'+t+'</h2>';
   if(a.msg)h+='<div class="'+(a.ok?'note':'alert')+'" style="margin-bottom:10px">'+esc(a.msg)+'</div>';
   h+='<form id="authForm" class="form" style="grid-template-columns:1fr">'+(mode!=='newpw'?'<label class="f">Email<input id="auE" type="email" autocomplete="email" required value="'+esc(a.email||'')+'"></label>':'')+(mode!=='reset'?'<label class="f">Password<input id="auP" type="password" autocomplete="'+(mode==='in'?'current-password':'new-password')+'" minlength="8" required></label>':'')+'<button class="btn pri" type="submit"'+(a.busy?' disabled':'')+'>'+(a.busy?'One moment…':{in:'Sign in',up:'Create account',reset:'Email me a reset link',newpw:'Save password'}[mode])+'</button></form>';
   h+='<div class="row" style="margin-top:10px;gap:14px">'+(mode==='in'?'<a href="#" data-au="up">Create an account</a><a href="#" data-au="reset">Forgot password?</a>':mode!=='newpw'?'<a href="#" data-au="in">Back to sign in</a>':'')+'</div></div>';
   return h;}
-async function sbAuthSubmit(){const a=S.auth=S.auth||{};const mode=a.mode||'in';const em=($('#auE')||{}).value,pw=($('#auP')||{}).value;a.email=em||a.email;a.busy=true;a.msg='';render();
+async function sbAuthSubmit(){const a=S.auth=S.auth||{};const mode=a.mode||'in';
+  if(mode==='code'){const code=(($('#auC')||{}).value||'').trim().toUpperCase();a.busy=true;render();const {error}=await sb.rpc('claim_invite',{p_code:code});a.busy=false;if(error){a.msg=error.message;render();return;}try{localStorage.removeItem('cpl:invite');}catch(e){}location.href=location.pathname;return;}const em=($('#auE')||{}).value,pw=($('#auP')||{}).value;a.email=em||a.email;a.busy=true;a.msg='';render();
   const here=location.origin+location.pathname;let r;
   if(mode==='in')r=await sb.auth.signInWithPassword({email:em,password:pw});
   if(mode==='up'){r=await sb.auth.signUp({email:em,password:pw,options:{emailRedirectTo:here}});if(!r.error&&!r.data.session){a.busy=false;a.mode='in';a.ok=true;a.msg='Check your email and tap the confirmation link, then come back here and sign in.';render();return;}}
@@ -1065,11 +1069,76 @@ async function sbAuthSubmit(){const a=S.auth=S.auth||{};const mode=a.mode||'in';
 async function sbStart(){
   try{const m=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');sb=m.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});}
   catch(e){return false;}
-  sb.auth.onAuthStateChange((ev,session)=>{if(ev==='PASSWORD_RECOVERY'){S.auth={mode:'newpw'};render();}else if(ev==='SIGNED_IN'&&S.auth&&S.auth.mode!=='newpw'&&!db){location.reload();}});
+  sb.auth.onAuthStateChange((ev,session)=>{if(ev==='PASSWORD_RECOVERY'){S.auth={mode:'newpw'};render();}else if(ev==='SIGNED_IN'&&S.auth&&!['newpw','code'].includes(S.auth.mode)&&!db&&!S.cmode){location.href=location.pathname+(S.inviteCode?'?invite='+S.inviteCode:'');}});
   const {data}=await sb.auth.getSession();
-  if(!data.session||/type=recovery/.test(location.hash)){S.auth=S.auth||{mode:/type=recovery/.test(location.hash)?'newpw':'in'};render();return 'auth';}
-  const {data:ok}=await sb.rpc('is_coach');if(!ok){S.auth={mode:'in',msg:'Signed in as '+data.session.user.email+', but this app is set up for your coach account. Sign in with that email.'};await sb.auth.signOut();render();return 'auth';}
+  try{const q=new URLSearchParams(location.search).get('invite');if(q&&/^[A-Za-z0-9]{8}$/.test(q))localStorage.setItem('cpl:invite',q.toUpperCase());S.inviteCode=localStorage.getItem('cpl:invite')||'';}catch(e){}
+  if(!data.session||/type=recovery/.test(location.hash)){S.auth=S.auth||{mode:/type=recovery/.test(location.hash)?'newpw':(S.inviteCode?'up':'in')};render();return 'auth';}
+  const {data:role}=await sb.rpc('my_role');
+  if(role!=='coach'){
+    if(role==='none'&&S.inviteCode){const {error}=await sb.rpc('claim_invite',{p_code:S.inviteCode});if(!error){try{localStorage.removeItem('cpl:invite');}catch(e){}location.href=location.pathname;return 'auth';}S.auth={mode:'code',email:data.session.user.email,msg:error.message};render();return 'auth';}
+    if(role==='none'){S.auth={mode:'code',email:data.session.user.email};render();return 'auth';}
+    S.cmode=true;S.auth=null;$('#tagline').textContent='Your training · '+data.session.user.email;clientEvents();cLoad();render();return 'auth';}
   db=sbDB(sb);S.user=data.session.user.email;return true;}
+
+/* ---------- client logins (GitHub app + Supabase only) ---------- */
+const APP_URL='https://lucasglancy-ui.github.io/client-performance-lab/';
+function inviteCode(){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';const r=crypto.getRandomValues(new Uint8Array(8));r.forEach(x=>s+=a[x%a.length]);return s;}
+async function loadAccess(cid){if(!sb||!S.user)return;const [l,i]=await Promise.all([sb.from('client_links').select('email,linked_at').eq('client_id',cid),sb.from('invites').select('code,created_at').eq('client_id',cid).is('used_by',null).order('created_at',{ascending:false}).limit(1)]);
+  S.access=S.access||{};S.access[cid]={link:(l.data||[])[0]||null,invite:(i.data||[])[0]||null,loaded:true};render();}
+function accessCard(c){if(c.type==='teen')return '<div class="card"><h3>Client app</h3><div class="note">Client logins are for adults for now. Teen access will come later, set up through a parent.</div></div>';
+  if(!sb||!S.user)return '<div class="card"><h3>Client app</h3><div class="note">Invite clients from the phone/computer app: '+esc(APP_URL)+'</div></div>';
+  const A=(S.access||{})[c.id];if(!A){loadAccess(c.id);return '<div class="card"><h3>Client app</h3><div class="note">Loading…</div></div>';}
+  let h='<div class="card"><h3>Client app</h3>';
+  if(A.link)h+='<div class="note">'+esc(c.name)+' is signed up as <b>'+esc(A.link.email||'')+'</b> (since '+fmtD(String(A.link.linked_at).slice(0,10))+'). They see the workouts you assign, their run plan'+(c.wellness?' and the daily check-in':'')+', and can log sets, reps and notes.</div><div class="row" style="margin-top:8px"><button class="btn" type="button" data-act="accRevoke">Remove their access</button></div>';
+  else if(A.invite){const url=APP_URL+'?invite='+A.invite.code;h+='<div class="note">Send this link to '+esc(c.name)+'. They create a login with it and only see their own workouts. The link works once.</div><div class="row" style="margin-top:8px;gap:8px"><input readonly value="'+esc(url)+'" style="flex:1;min-width:220px" aria-label="Invite link"><button class="btn pri" type="button" data-act="accShare" data-url="'+esc(url)+'">'+(navigator.share?'Share':'Copy')+'</button><button class="btn" type="button" data-act="accNew">New link</button></div><div class="note" style="margin-top:6px">Invite code: <b>'+esc(A.invite.code)+'</b></div>';}
+  else h+='<div class="note">Give '+esc(c.name)+' their own login. They’ll see the workouts you assign, their run plan'+(c.wellness?' and a daily check-in':'')+', and log what they do. Your notes and other clients stay private.</div><div class="row" style="margin-top:8px"><button class="btn pri" type="button" data-act="accNew">Create invite link</button></div>';
+  return h+'</div>';}
+async function accAction(a,b){const cid=S.cid;
+  if(a==='accNew'){await sb.from('invites').delete().eq('client_id',cid).is('used_by',null);const {error}=await sb.from('invites').insert({code:inviteCode(),client_id:cid});if(error){toast('Couldn’t create the invite: '+error.message);return;}await loadAccess(cid);}
+  if(a==='accShare'){const url=b.dataset.url;const c=S.clients[cid];if(navigator.share){try{await navigator.share({title:'Your training app',text:'Here’s your link to see and log your workouts with me. Invite code: '+url.split('invite=')[1],url});}catch(e){}}else{try{await navigator.clipboard.writeText(url);toast('Link copied');}catch(e){toast('Copy the link from the box');}}}
+  if(a==='accRevoke'){if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Tap again to remove';return;}const {error}=await sb.from('client_links').delete().eq('client_id',cid);if(error){toast('Couldn’t remove access: '+error.message);return;}toast('Access removed');await loadAccess(cid);}}
+/* client view */
+function cRxSets(e,b){const m=String(e.rx||'').match(/^\s*(\d+)\s*[x×]/i);if(m)return Math.min(+m[1],12);const bm=String((b&&b.rx)||'').match(/(\d+)\s*(sets|rounds|x)/i);if(bm)return Math.min(+bm[1],12);return 3;}
+function cDay(d){const t=todayISO();return d===t?'Today':d===addD(t,1)?'Tomorrow':d===addD(t,-1)?'Yesterday':fmtD(d,{weekday:'short'});}
+function clientHTML(){const V=S.cv;if(!V)return '<div class="empty">Loading your training…</div>';const t=todayISO();
+  let h='<div class="head"><div><h2>Hi '+esc((V.name||'').split(' ')[0])+'</h2><div class="sub">Your workouts and plan from your coach.</div></div><button class="btn sm" type="button" data-cact="out">Sign out</button></div>';
+  const tabs=[['w','Workouts']].concat(V.runPlan&&V.runPlan.weeks?[['r','Run plan']]:[]).concat(V.checkins?[['c','Check-in']]:[]);const tab=S.ctab&&tabs.some(x=>x[0]===S.ctab)?S.ctab:'w';
+  if(tabs.length>1)h+='<div class="row" style="margin-bottom:12px;gap:6px">'+tabs.map(x=>'<button type="button" class="btn'+(x[0]===tab?' pri':'')+'" data-ctab="'+x[0]+'">'+x[1]+'</button>').join('')+'</div>';
+  if(tab==='w'){const W=V.workouts||[];const cw=W.find(w=>w.id===S.cw);
+    if(cw)return h+cWorkout(cw);
+    if(!W.length)return h+'<div class="empty">No workouts assigned yet. Your coach will add them here.</div>';
+    const up=W.filter(w=>w.date>=t),past=W.filter(w=>w.date<t).reverse();
+    const row=w=>{const ex=w.blocks.flatMap(b=>b.ex);const dn=ex.filter(e=>e.done).length;return '<button type="button" class="card cwrow" data-cw="'+esc(w.id)+'" style="width:100%;text-align:left;cursor:pointer;display:block"><div class="row" style="justify-content:space-between"><b>'+cDay(w.date)+'</b><span class="note">'+(dn?dn+'/'+ex.length+' done':ex.length+' exercises')+'</span></div><div>'+esc(w.title||'Workout')+'</div></button>';};
+    if(up.length)h+='<h3>Coming up</h3>'+up.map(row).join('');if(past.length)h+='<h3 style="margin-top:16px">Recent</h3>'+past.map(row).join('');return h;}
+  if(tab==='r'){const wk=(V.runPlan.weeks||[]).filter(w=>w.days.some(d=>d.iso>=addD(t,-6))).slice(0,2);if(!wk.length)return h+'<div class="empty">Your run plan has finished.</div>';
+    return h+wk.map(w=>'<div class="card"><h3>Week '+w.w+' · '+esc(w.label||w.phase||'')+'</h3><div class="note">'+w.planned+' mi planned</div>'+w.days.map(d=>'<div style="padding:8px 0;border-top:1px solid var(--line)'+(d.iso===t?';background:light-dark(#fff4ec,#2a1d14)':'')+'"><b>'+cDay(d.iso)+' · '+esc(d.label)+'</b> <span class="note">'+d.mi+' mi · ~'+Math.round(d.min)+' min</span><div>'+esc(d.text)+'</div></div>').join('')+'</div>').join('');}
+  if(tab==='c'){const today=(V.recent||[]).find(x=>x.date===t);const cur=S.cci||Object.assign({sleep:0,sore:0,energy:0,mood:0,note:''},today?today.well:{});S.cci=cur;
+    const L={sleep:['Sleep','1 = terrible, 5 = great'],sore:['Soreness','1 = very sore, 5 = fresh'],energy:['Energy','1 = drained, 5 = full'],mood:['Mood','1 = low, 5 = great']};
+    return h+'<div class="card"><h3>How are you today?</h3>'+(today?'<div class="note">You already checked in today. Saving again updates it.</div>':'')+Object.keys(L).map(k=>'<div style="margin:10px 0"><b>'+L[k][0]+'</b> <span class="note">'+L[k][1]+'</span><div class="row" style="gap:6px;margin-top:4px">'+[1,2,3,4,5].map(v=>'<button type="button" class="btn'+(+cur[k]===v?' pri':'')+'" style="min-width:44px" data-cci="'+k+'|'+v+'">'+v+'</button>').join('')+'</div></div>').join('')+'<label class="f">Anything your coach should know?<textarea id="cciNote">'+esc(cur.note||'')+'</textarea></label><div class="row" style="margin-top:10px"><button class="btn pri" type="button" data-cact="ci">Save check-in</button></div></div>';}
+  return h;}
+function cWorkout(w){let h='<div class="row" style="margin-bottom:10px"><button class="btn sm" type="button" data-cw="">← All workouts</button></div><h3 style="margin:0">'+esc(w.title||'Workout')+'</h3><div class="note" style="margin-bottom:10px">'+cDay(w.date)+'</div>';
+  w.blocks.forEach((b,bi)=>{const L=String.fromCharCode(65+bi%26);h+='<div class="card"><h3 style="margin-top:0">'+L+' · '+esc(b.name||'Block')+(b.rx?' <span class="note">'+esc(b.rx)+'</span>':'')+'</h3>';
+    b.ex.forEach((e,ei)=>{const n=cRxSets(e,b);const sets=e.sets||[];const k=esc(w.id+'|'+e.id);const code=b.ex.length>1?L+(ei+1):L;
+      h+='<div class="cex" style="padding:8px 0;border-top:1px solid var(--line)"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><b>'+code+' · '+esc(e.name)+'</b>'+(e.rx?' <span class="note">'+esc(e.rx)+'</span>':'')+(e.video&&/^https:\/\//.test(e.video)?' <a href="'+esc(e.video)+'" target="_blank" rel="noopener noreferrer">▶ video</a>':'')+(e.cue?'<div class="note">'+esc(e.cue)+'</div>':'')+'</div><label class="row" style="gap:4px;white-space:nowrap"><input type="checkbox" style="width:auto" data-cdone="'+k+'"'+(e.done?' checked':'')+'> Done</label></div>';
+      if(e.kind==='lift'||e.kind==='time'){h+='<div style="margin-top:6px">';for(let i=0;i<Math.max(n,sets.length);i++){const s=sets[i]||{};h+='<div class="row" style="gap:6px;margin:3px 0;flex-wrap:nowrap"><span class="note" style="width:44px">Set '+(i+1)+'</span>'+(e.kind==='lift'?'<input inputmode="decimal" placeholder="'+esc(S.set.unit||'lb')+'" aria-label="Weight set '+(i+1)+'" data-cs="'+k+'|'+i+'|w" value="'+esc(s.w||'')+'" style="width:80px"><input inputmode="numeric" placeholder="reps" aria-label="Reps set '+(i+1)+'" data-cs="'+k+'|'+i+'|r" value="'+esc(s.r||'')+'" style="width:70px">':'<input placeholder="time / reps" aria-label="Time set '+(i+1)+'" data-cs="'+k+'|'+i+'|t" value="'+esc(s.t||s.r||'')+'" style="width:120px">')+'</div>';}h+='</div>';}
+      h+='<input placeholder="Note (optional)" aria-label="Note" data-cnote="'+k+'" value="'+esc(e.note||'')+'" style="margin-top:6px"></div>';});
+    h+='</div>';});
+  return h+'<div class="note" style="margin:8px 0 20px">Everything saves automatically and goes straight to your coach.</div>';}
+function cFind(k){const [wid,eid]=k.split('|');const w=(S.cv.workouts||[]).find(x=>x.id===wid);if(!w)return {};for(const b of w.blocks)for(const e of b.ex)if(e.id===eid)return {w,b,e};return {};}
+const cT={};function cSave(k){clearTimeout(cT[k]);cT[k]=setTimeout(async()=>{const {w,e}=cFind(k);if(!e)return;const {error}=await sb.rpc('log_exercise',{p_workout:w.id,p_ex:e.id,p_sets:e.sets||[],p_done:!!e.done,p_note:e.note||''});delete cT[k];toast(error?'Not saved: '+error.message:'Saved');},700);}
+async function cLoad(){const {data,error}=await sb.rpc('my_view');if(error){toast('Couldn’t load: '+error.message);return;}S.cv=data;render();}
+function clientEvents(){
+  document.addEventListener('click',async e=>{if(!S.cv)return;const b=e.target.closest('button,[data-cw]');if(!b)return;const d=b.dataset;
+    if(d.cw!=null){S.cw=d.cw||null;render();scrollTo(0,0);return;}
+    if(d.ctab){S.ctab=d.ctab;S.cw=null;render();return;}
+    if(d.cci){const [k,v]=d.cci.split('|');S.cci[k]=+v;render();return;}
+    if(d.cact==='ci'){const c=S.cci;if(!c.sleep||!c.sore||!c.energy||!c.mood){toast('Pick a number for all four');return;}const {error}=await sb.rpc('check_in',{p_date:todayISO(),p_sleep:c.sleep,p_sore:c.sore,p_energy:c.energy,p_mood:c.mood,p_note:($('#cciNote')||{}).value||''});toast(error?'Not saved: '+error.message:'Check-in saved. Thanks!');if(!error){S.cci=null;cLoad();}return;}
+    if(d.cact==='out'){await sb.auth.signOut();location.href=location.pathname;}});
+  document.addEventListener('change',e=>{if(!S.cv)return;const t=e.target,d=t.dataset;
+    if(d.cdone){const {e:x}=cFind(d.cdone);if(x){x.done=t.checked;cSave(d.cdone);}}
+    if(d.cs){const p=d.cs.split('|');const k=p[0]+'|'+p[1];const {e:x}=cFind(k);if(!x)return;x.sets=x.sets||[];const i=+p[2];while(x.sets.length<=i)x.sets.push({w:'',r:'',t:'',note:''});x.sets[i][p[3]]=t.value.trim();if(x.kind==='lift'&&x.sets.some(s=>s.r))x.done=x.done||false;cSave(k);}
+    if(d.cnote){const {e:x}=cFind(d.cnote);if(x){x.note=t.value.trim();cSave(d.cnote);}}});
+  document.addEventListener('visibilitychange',()=>{if(S.cv&&document.visibilityState==='visible'&&!Object.values(cT).length)cLoad();});}
 
 async function boot(){
   render();
