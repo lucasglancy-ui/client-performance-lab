@@ -539,7 +539,11 @@ async function delProg(id){delete S.lib[id];if(db){try{await db.doc('programs/'+
 function progList(){return Object.values(S.lib).sort((a,b)=>(a.name||'').localeCompare(b.name||''));}
 function progSummary(p){if(p.kind==='run')return p.weeks+' weeks · '+p.perWeek+' runs/wk · running';const ex=(p.days||[]).reduce((n,d)=>n+d.blocks.reduce((m,b)=>m+b.ex.length,0),0);return (p.weeks>1?p.weeks+' weeks · ':'')+(p.days.length>1?p.days.length+' days':'1 session')+(p.cycle?' (cycled)':'')+' · '+ex+' exercises';}
 function safeUrl(u){u=String(u||'').trim();if(!u)return '';if(!/^https?:\/\//i.test(u))u='https://'+u;try{const x=new URL(u);return /^https?:$/.test(x.protocol)?x.href:'';}catch(e){return '';}}
-function vidFor(e){return safeUrl(e.video||(S.set.videos||{})[String(e.name||'').trim().toLowerCase()]||'');}
+const vkey=n=>String(n||'').trim().toLowerCase().replace(/\s+/g,' ');let VLIB=null;
+function savedVid(name){const k=vkey(name);if(!k)return '';const m=S.set.videos||{};if(m[k])return m[k];if(!VLIB){const lib=exLibrary();VLIB={};Object.keys(lib).forEach(x=>{if(lib[x].video)VLIB[vkey(x)]=lib[x].video;});}return VLIB[k]||'';}
+function rememberVid(name,url){const k=vkey(name);if(!k||!url)return;S.set.videos=S.set.videos||{};if(S.set.videos[k]===url)return;S.set.videos[k]=url;VLIB=null;saveSet();}
+function ytSearch(name){return 'https://www.youtube.com/results?search_query='+encodeURIComponent(String(name||'').trim()+' exercise');}
+function vidFor(e){return safeUrl(e.video||savedVid(e.name)||'');}
 function vidLink(e){const u=vidFor(e);return u?' <a class="vid" href="'+esc(u)+'" target="_blank" rel="noopener noreferrer" aria-label="Video for '+esc(e.name)+' (opens in a new tab)">▶ Video</a>':'';}
 function exRxW(e,w){return e.rxByWeek&&e.rxByWeek.length?e.rxByWeek[w%e.rxByWeek.length]:e.rx;}
 function assignments(pid){const out=[];Object.values(S.clients).forEach(c=>(c.assignments||[]).filter(a=>a.pid===pid).forEach(a=>out.push([c,a])));return out;}
@@ -623,7 +627,7 @@ function fromPlan(p){let base;const hasPct=p.pct&&p.pct.some(v=>v!==''&&v!=null)
   else base=p.n+'x'+(reps.every(r=>r===reps[0])?reps[0]:reps.join('/'))+(p.load?' @ '+p.load:'');
   return [base+(p.each?' ea':''),p.rpe?'RPE '+p.rpe:'',p.tempo?'tempo '+p.tempo:'',p.rest?'rest '+p.rest:'',p.extra||''].filter(Boolean).join(' · ');}
 function planOf(e,ctx){if(e.rxByWeek&&e.rxByWeek.length&&ctx[0]==='p')return null;if(e.freeRx)return null;return e.p||toPlan(e.rx);}
-function exLibrary(){const m={};const add=(e)=>{if(!e||!e.name)return;const k=e.name.trim().toLowerCase();const o=m[k]=m[k]||{name:e.name.trim(),n:0};o.n++;if(e.cue&&!o.cue)o.cue=e.cue;if(e.video&&!o.video)o.video=e.video;if(e.kind&&!o.kind)o.kind=e.kind;};
+function exLibrary(){VLIB=null;const m={};const add=(e)=>{if(!e||!e.name)return;const k=e.name.trim().toLowerCase();const o=m[k]=m[k]||{name:e.name.trim(),n:0};o.n++;if(e.cue&&!o.cue)o.cue=e.cue;if(e.video&&!o.video)o.video=e.video;if(e.kind&&!o.kind)o.kind=e.kind;};
   Object.values(S.lib).forEach(p=>(p.days||[]).forEach(d=>d.blocks.forEach(b=>b.ex.forEach(add))));Object.values(S.blocks).forEach(x=>x.block.ex.forEach(add));Object.values(S.clients).forEach(c=>(c.workouts||[]).forEach(w=>(w.blocks||[]).forEach(b=>(b.ex||[]).forEach(add))));
   return m;}
 function exDatalist(){const m=exLibrary();return '<datalist id="exlib">'+Object.values(m).sort((a,b)=>a.name.localeCompare(b.name)).map(o=>'<option value="'+esc(o.name)+'">').join('')+'</datalist>';}
@@ -640,7 +644,7 @@ function edHTML(ctx){const bs=edBlocks(ctx);if(!bs)return '';const wk=edWk(ctx);
         h+='<div class="plan">'+shown.map(([f,l])=>f==='pct'?'<span class="pl-l">%</span>'+Array.from({length:pl.n},(_,i)=>'<input class="rep" aria-label="Percent, set '+(i+1)+'" data-ef="'+K(k+'|pct|'+i)+'" value="'+esc(pl.pct[i]??'')+'">').join(''):'<span class="pl-l">'+l+'</span><input class="prop" aria-label="'+l+'" data-ef="'+K(k+'|'+f+'|0')+'" value="'+esc(pl[f]||'')+'"'+(f==='load'?' placeholder="135, bodyweight, blue band"':f==='tempo'?' placeholder="3-1-1"':f==='rest'?' placeholder="90 s"':'')+'>').join('')+
           props.filter(x=>!shown.includes(x)).map(([f,l])=>'<button type="button" class="chipbtn" data-eprop="'+K(k+'|'+f)+'">+ '+l+'</button>').join('')+'<button type="button" class="chipbtn" data-efree="'+K(k)+'" title="Type the prescription as free text instead">Free text</button></div>';}
       else h+='<div class="plan"><span class="pl-l">'+(e.rxByWeek&&ctx[0]==='p'?'Week '+(wk+1):'Prescription')+'</span><input class="prop" style="flex:1;min-width:200px" aria-label="Prescription" data-ee="'+K(k+'|rx')+'" value="'+esc(rxW||'')+'">'+(!(e.rxByWeek&&ctx[0]==='p')&&toPlan(e.rx)?'<button type="button" class="chipbtn" data-eplan="'+K(k)+'">Use sets & reps</button>':'')+'</div>';
-      h+='<div class="edrow2"><label class="f"><span>Video link'+(vidFor(e)?' · <a class="vid" href="'+esc(vidFor(e))+'" target="_blank" rel="noopener noreferrer">test ▶</a>':'')+'</span><input type="url" inputmode="url" data-ee="'+K(k+'|video')+'" value="'+esc(e.video||'')+'" placeholder="'+((S.set.videos||{})[String(e.name||'').trim().toLowerCase()]&&!e.video?'Using saved video for this exercise':'YouTube, Vimeo, Drive or TrainHeroic link')+'"></label><label class="f"><span>Coaching notes</span><input data-ee="'+K(k+'|cue')+'" value="'+esc(e.cue||'')+'" placeholder="Tempo, cues, setup, load guidance"></label></div></div>';});
+      h+='<div class="edrow2"><label class="f"><span>Video link'+(vidFor(e)?' · <a class="vid" href="'+esc(vidFor(e))+'" target="_blank" rel="noopener noreferrer">test ▶</a>':'')+(e.name?' · <a class="vid" href="'+esc(ytSearch(e.name))+'" target="_blank" rel="noopener noreferrer" title="Opens a YouTube search in a new tab. Copy the video’s link and paste it here.">Find on YouTube ↗</a>':'')+'</span><input type="url" inputmode="url" data-ee="'+K(k+'|video')+'" value="'+esc(e.video||'')+'" placeholder="'+(savedVid(e.name)&&!e.video?'Using saved video for this exercise':'Paste a YouTube, Vimeo, Drive or TrainHeroic link')+'"></label><label class="f"><span>Coaching notes</span><input data-ee="'+K(k+'|cue')+'" value="'+esc(e.cue||'')+'" placeholder="Tempo, cues, setup, load guidance"></label></div></div>';});
     h+='<div class="ex"><button class="btn sm" type="button" data-eadd="'+K(bi)+'">+ Exercise</button></div></section>';});
   if(ctx[0]!=='b'&&!blankBs(bs))h+=quickCard(ctx);
   const bl=blockList();
@@ -712,8 +716,8 @@ function edChange(d,t){
   const ei=+p[1];const e=bs[bi].ex[ei];
   if(d.emv){if(!val)return;const [x]=bs[bi].ex.splice(ei,1);if(val==='new'){bs.splice(bi+1,0,Object.assign({name:'Block '+String.fromCharCode(65+(bi+1)%26),type:'',rx:'',ex:[x]},isLog(ctx)?{id:uid()}:{}));}else bs[+val].ex.push(x);if(!bs[bi].ex.length)bs.splice(bi,1);edSave(ctx);render();return;}
   if(d.ee){const f=p[2];
-    if(f==='name'){if(!val){t.value=e.name;return;}const lib=exLibrary()[val.toLowerCase()];e.name=val;if(lib){if(!e.cue&&lib.cue)e.cue=lib.cue;if(lib.kind&&isLog(ctx)&&!(e.sets||[]).length)e.kind=lib.kind;}}
-    else if(f==='video'){if(val&&!safeUrl(val)){toast('That doesn’t look like a web link');return;}e.video=val?safeUrl(val):'';if(val){S.set.videos=S.set.videos||{};S.set.videos[e.name.trim().toLowerCase()]=e.video;saveSet();}}
+    if(f==='name'){if(!val){t.value=e.name;return;}const changed=vkey(e.name)!==vkey(val);if(changed)e.video='';const lib=exLibrary()[val.toLowerCase()];e.name=val;if(changed){VLIB=null;e.video=safeUrl(savedVid(val)||(lib&&lib.video)||'')||'';}if(lib){if(!e.cue&&lib.cue)e.cue=lib.cue;if(lib.kind&&isLog(ctx)&&!(e.sets||[]).length)e.kind=lib.kind;}}
+    else if(f==='video'){if(val&&!safeUrl(val)){toast('That doesn’t look like a web link');return;}e.video=val?safeUrl(val):'';if(val)rememberVid(e.name,e.video);}
     else if(f==='rx'){if(e.rxByWeek&&e.rxByWeek.length&&ctx[0]==='p'){e.rxByWeek[edWk(ctx)%e.rxByWeek.length]=val;}else{e.rx=val;delete e.p;}}
     else e[f]=val;
     edSave(ctx);setTimeout(render,0);return;}
@@ -1034,7 +1038,7 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
   if(t.id==='asW'){S.asg.weeks=Math.max(1,+t.value||1);render();}
   if(d.pp){const p=S.lib[S.libEdit];const f=d.pp;if(f==='tags')p.tags=t.value.split(',').map(x=>x.trim()).filter(Boolean);else if(f==='cycle')p.cycle=t.checked;else if(f==='weeks'||f==='perWeek')p[f]=Math.max(1,+t.value||1);else{const v=t.value.trim();if(f==='name'&&!v)return;p[f]=v;}saveProg(p);setTimeout(render,0);}
   if(d.pd!=null){const p=S.lib[S.libEdit];p.days[+d.pd].name=t.value.trim()||p.days[+d.pd].name;saveProg(p);}
-  if(d.pf){const p=S.lib[S.libEdit];const [di,bi,ei,f]=d.pf.split('.');const e=p.days[+di].blocks[+bi].ex[+ei];const v=t.value.trim();if(f==='video'){if(v&&!safeUrl(v)){toast('That doesn’t look like a web link');return;}e.video=v?safeUrl(v):'';if(v){S.set.videos=S.set.videos||{};S.set.videos[e.name.trim().toLowerCase()]=e.video;saveSet();}saveProg(p);setTimeout(render,0);return;}if(f==='rx'&&e.rxByWeek&&e.rxByWeek.length){e.rxByWeek[(S.libWk||0)%e.rxByWeek.length]=v;}else if(f==='name'&&!v){return;}else e[f]=v;saveProg(p);}
+  if(d.pf){const p=S.lib[S.libEdit];const [di,bi,ei,f]=d.pf.split('.');const e=p.days[+di].blocks[+bi].ex[+ei];const v=t.value.trim();if(f==='video'){if(v&&!safeUrl(v)){toast('That doesn’t look like a web link');return;}e.video=v?safeUrl(v):'';if(v)rememberVid(e.name,e.video);saveProg(p);setTimeout(render,0);return;}if(f==='name'&&v&&vkey(v)!==vkey(e.name)){e.video='';e.name=v;VLIB=null;e.video=safeUrl(savedVid(v))||'';saveProg(p);setTimeout(render,0);return;}if(f==='rx'&&e.rxByWeek&&e.rxByWeek.length){e.rxByWeek[(S.libWk||0)%e.rxByWeek.length]=v;}else if(f==='name'&&!v){return;}else e[f]=v;saveProg(p);}
   if(t.id==='bT'){S.bT=t.value;S.bDay=null;render();}
   if(t.id==='lmG'){S.lmG=t.value;render();}
   if(t.id==='vG'){S.vG=t.value;render();}
