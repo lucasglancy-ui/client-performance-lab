@@ -1244,18 +1244,19 @@ function mergeClient(a,b){const r=JSON.parse(JSON.stringify(a));Object.keys(b).f
   r.workouts=unionBy(a.workouts,b.workouts,w=>w.id,(x,y)=>wScore(y)>wScore(x));r.assignments=unionBy(a.assignments,b.assignments,x=>x.aid);
   ['sessions','lifts','sprints'].forEach(k=>{r[k]=unionBy(a[k],b[k],x=>JSON.stringify(x));});
   if(a.tm||b.tm)r.tm=Object.assign({},b.tm||{},a.tm||{});return r;}
+const canon=v=>JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.keys(x).sort().reduce((o,kk)=>(o[kk]=x[kk],o),{}):x);
 async function mergeLegacy(){const m=db;if(!legacyDb||!m||!m.has||m.has('meta/claude-merge'))return;
   const colls=['clients','programs','blocks','fp','k1080','sync','settings'];const got={};
   for(const c of colls){const v=await readLegacy(c);if(v==null)return;got[c]=v;}
   let n=0,copies=0;const put=async(p,o)=>{await m.doc(p).set(o);n++;};
   for(const c of colls)for(const {id,data:b} of got[c]){const p=c+'/'+id;const a=m.get(p);
-    if(a==null){await put(p,b);continue;}if(JSON.stringify(a)===JSON.stringify(b))continue;
-    if(c==='clients'){const x=mergeClient(a,b);if(JSON.stringify(x)!==JSON.stringify(a))await put(p,x);}
+    if(a==null){await put(p,b);continue;}if(canon(a)===canon(b))continue;
+    if(c==='clients'){const x=mergeClient(a,b);if(canon(x)!==canon(a))await put(p,x);}
     else if(c==='fp'){const x={rows:unionBy(a.rows,b.rows,r=>r.date+'|'+r.test)};if(x.rows.length!==(a.rows||[]).length)await put(p,Object.assign({},a,x));}
-    else if(c==='k1080'){const x={rows:unionBy(a.rows,b.rows,r=>JSON.stringify(r))};if(x.rows.length!==(a.rows||[]).length)await put(p,Object.assign({},a,x));}
+    else if(c==='k1080'){const x={rows:unionBy(a.rows,b.rows,r=>canon(r))};if(x.rows.length!==(a.rows||[]).length)await put(p,Object.assign({},a,x));}
     else if(c==='sync'){if(String(b.updated||'')>String(a.updated||''))await put(p,b);}
-    else if(c==='settings'){const x=JSON.parse(JSON.stringify(a));x.videos=Object.assign({},b.videos||{},a.videos||{});x.groups=[...new Set([...(a.groups||[]),...(b.groups||[])])];if(JSON.stringify(x)!==JSON.stringify(a))await put(p,x);}
-    else if(c==='programs'||c==='blocks'){const nid=id+'-pc';if(m.has(c+'/'+nid))continue;const x=JSON.parse(JSON.stringify(b));x.id=nid;x.name=(x.name||'Untitled')+' (from computer)';await put(c+'/'+nid,x);copies++;}}
+    else if(c==='settings'){const x=JSON.parse(canon(a));x.videos=Object.assign({},b.videos||{},a.videos||{});x.groups=[...new Set([...(a.groups||[]),...(b.groups||[])])];if(canon(x)!==canon(a))await put(p,x);}
+    else if(c==='programs'||c==='blocks'){const nid=id+'-pc';if(m.has(c+'/'+nid))continue;const x=JSON.parse(canon(b));x.id=nid;x.name=(x.name||'Untitled')+' (from computer)';await put(c+'/'+nid,x);copies++;}}
   await m.doc('meta/claude-merge').set({at:new Date().toISOString(),written:n,copies});
   render();toast(n?'Merged '+n+' item'+(n===1?'':'s')+' from this computer into your synced data'+(copies?' ('+copies+' saved as “from computer” copies)':''):'Your data is already in sync');}
 async function boot(){
