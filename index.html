@@ -1199,9 +1199,69 @@ function clientEvents(){
     if(d.cnote){const {e:x}=cFind(d.cnote);if(x){x.note=t.value.trim();cSave(d.cnote);}}});
   document.addEventListener('visibilitychange',()=>{if(S.cv&&document.visibilityState==='visible'&&!Object.values(cT).length)cLoad();});}
 
+/* ---------- Claude version: use the same Supabase data as the phone app, through the Supabase connector ---------- */
+const SB_PROJECT='pkycnrehjtpzathfmyiu';let legacyDb=null;
+const sqlStr=v=>"'"+String(v).replace(/'/g,"''")+"'";
+function sqlJson(o){const j=JSON.stringify(o);let t='j'+Math.random().toString(36).slice(2,8);while(j.includes('$'+t+'$'))t+='x';return '$'+t+'$'+j+'$'+t+'$::jsonb';}
+async function sq(q){const r=await mcp.callTool('Supabase','execute_sql',{project_id:SB_PROJECT,query:q},{cache:false});
+  let t=r&&r.payload;if(Array.isArray(t))return t;
+  if(t&&typeof t==='object'){if(Array.isArray(t.result))return t.result;t=t.result!=null?t.result:JSON.stringify(t);}
+  if(t==null)for(const b of (r&&r.content)||[])if(b.type==='text'){t=b.text;break;}
+  t=String(t==null?'':t);try{const j=JSON.parse(t);if(Array.isArray(j))return j;if(j&&j.result!=null){if(Array.isArray(j.result))return j.result;t=String(j.result);}}catch(e){}
+  const m=t.match(/<untrusted-data-[^>]*>\s*([\s\S]*?)\s*<\/untrusted-data-/);const body=m?m[1]:t;const a=body.indexOf('['),z=body.lastIndexOf(']');
+  if(a<0||z<a){if(/error/i.test(body))throw {code:'sql',message:body.slice(0,200)};return [];}
+  return JSON.parse(body.slice(a,z+1));}
+function mcpDB(){
+  const cache={},cs={},ds={};let polling=null,busy=false;
+  const collOf=p=>p.split('/')[0];
+  const snapC=c=>({docs:Object.keys(cache).filter(p=>collOf(p)===c).map(p=>({id:p.slice(c.length+1),data:()=>cache[p].data})),metadata:{fromCache:false,hasPendingWrites:false}});
+  const snapD=p=>({exists:!!cache[p],data:()=>cache[p]?cache[p].data:undefined});
+  const emit=paths=>{const cols=new Set(paths.map(collOf));cols.forEach(c=>(cs[c]||[]).forEach(f=>{try{f(snapC(c));}catch(e){}}));paths.forEach(p=>(ds[p]||[]).forEach(f=>{try{f(snapD(p));}catch(e){}}));};
+  async function loadAll(){const rows=await sq('select path, data, updated_at from public.docs');rows.forEach(r=>{cache[r.path]={data:r.data,at:r.updated_at};});return rows.length;}
+  async function poll(){if(busy||document.hidden)return;busy=true;try{
+      const rows=await sq('select path, updated_at from public.docs');const seen=new Set(),changed=[];
+      rows.forEach(r=>{seen.add(r.path);const c=cache[r.path];if(!c||c.at!==r.updated_at)changed.push(r.path);});
+      const gone=Object.keys(cache).filter(p=>!seen.has(p));gone.forEach(p=>delete cache[p]);
+      if(changed.length){const got=await sq('select path, data, updated_at from public.docs where path in ('+changed.map(sqlStr).join(',')+')');got.forEach(r=>{cache[r.path]={data:r.data,at:r.updated_at};});}
+      if(changed.length||gone.length)emit(changed.concat(gone));S.linkErr=null;}
+    catch(e){S.linkErr=(e&&(e.code||e.message))||'error';}finally{busy=false;}}
+  const api={loadAll,has:p=>!!cache[p],get:p=>cache[p]?cache[p].data:undefined,
+    start(){if(!polling){polling=setInterval(poll,15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();});}},
+    collection(name){return {onSnapshot(cb,err){(cs[name]=cs[name]||[]).push(cb);setTimeout(()=>cb(snapC(name)),0);return ()=>{};}};},
+    doc(path){return {
+      async set(obj){const q='insert into public.docs(path,data) values ('+sqlStr(path)+','+sqlJson(obj)+') on conflict (path) do update set data=excluded.data returning updated_at';
+        const r=await sq(q);cache[path]={data:JSON.parse(JSON.stringify(obj)),at:r[0]&&r[0].updated_at};emit([path]);},
+      async delete(){await sq('delete from public.docs where path='+sqlStr(path));delete cache[path];emit([path]);},
+      onSnapshot(cb,err){(ds[path]=ds[path]||[]).push(cb);setTimeout(()=>cb(snapD(path)),0);return ()=>{};}};}};
+  return api;}
+async function mcpStart(){if(!mcp)return null;try{const m=mcpDB();await m.loadAll();return m;}catch(e){S.linkErr=(e&&(e.code||e.message))||'error';return null;}}
+/* One-time merge of what this Claude copy saved on its own (before it shared the phone's data). Never deletes anything. */
+function readLegacy(coll){return new Promise(res=>{let done=false;const fin=v=>{if(!done){done=true;clearTimeout(t);res(v);}};const t=setTimeout(()=>fin(null),12000);
+  try{legacyDb.collection(coll).onSnapshot(s=>{if(s.metadata&&s.metadata.fromCache)return;fin(s.docs.map(d=>({id:d.id,data:JSON.parse(JSON.stringify(d.data()))})));},()=>fin(null));}catch(e){fin(null);}});}
+const wScore=w=>(w.blocks||[]).reduce((n,b)=>n+(b.ex||[]).reduce((k,e)=>k+(e.done?1:0)+(e.sets||[]).filter(s=>s&&(s.w||s.r||s.t||s.done)).length,0),0)+(w.session?3:0);
+function unionBy(a,b,key,pick){const out=(a||[]).map(x=>JSON.parse(JSON.stringify(x)));(b||[]).forEach(y=>{const k=key(y);const i=k==null?-1:out.findIndex(x=>key(x)===k);if(i<0)out.push(JSON.parse(JSON.stringify(y)));else if(pick&&pick(out[i],y))out[i]=JSON.parse(JSON.stringify(y));});return out;}
+function mergeClient(a,b){const r=JSON.parse(JSON.stringify(a));Object.keys(b).forEach(k=>{const v=r[k];if(v==null||v===''||(Array.isArray(v)&&!v.length)||(typeof v==='object'&&!Array.isArray(v)&&v&&!Object.keys(v).length&&b[k]&&Object.keys(b[k]).length))r[k]=JSON.parse(JSON.stringify(b[k]));});
+  r.workouts=unionBy(a.workouts,b.workouts,w=>w.id,(x,y)=>wScore(y)>wScore(x));r.assignments=unionBy(a.assignments,b.assignments,x=>x.aid);
+  ['sessions','lifts','sprints'].forEach(k=>{r[k]=unionBy(a[k],b[k],x=>JSON.stringify(x));});
+  if(a.tm||b.tm)r.tm=Object.assign({},b.tm||{},a.tm||{});return r;}
+async function mergeLegacy(){const m=db;if(!legacyDb||!m||!m.has||m.has('meta/claude-merge'))return;
+  const colls=['clients','programs','blocks','fp','k1080','sync','settings'];const got={};
+  for(const c of colls){const v=await readLegacy(c);if(v==null)return;got[c]=v;}
+  let n=0,copies=0;const put=async(p,o)=>{await m.doc(p).set(o);n++;};
+  for(const c of colls)for(const {id,data:b} of got[c]){const p=c+'/'+id;const a=m.get(p);
+    if(a==null){await put(p,b);continue;}if(JSON.stringify(a)===JSON.stringify(b))continue;
+    if(c==='clients'){const x=mergeClient(a,b);if(JSON.stringify(x)!==JSON.stringify(a))await put(p,x);}
+    else if(c==='fp'){const x={rows:unionBy(a.rows,b.rows,r=>r.date+'|'+r.test)};if(x.rows.length!==(a.rows||[]).length)await put(p,Object.assign({},a,x));}
+    else if(c==='k1080'){const x={rows:unionBy(a.rows,b.rows,r=>JSON.stringify(r))};if(x.rows.length!==(a.rows||[]).length)await put(p,Object.assign({},a,x));}
+    else if(c==='sync'){if(String(b.updated||'')>String(a.updated||''))await put(p,b);}
+    else if(c==='settings'){const x=JSON.parse(JSON.stringify(a));x.videos=Object.assign({},b.videos||{},a.videos||{});x.groups=[...new Set([...(a.groups||[]),...(b.groups||[])])];if(JSON.stringify(x)!==JSON.stringify(a))await put(p,x);}
+    else if(c==='programs'||c==='blocks'){const nid=id+'-pc';if(m.has(c+'/'+nid))continue;const x=JSON.parse(JSON.stringify(b));x.id=nid;x.name=(x.name||'Untitled')+' (from computer)';await put(c+'/'+nid,x);copies++;}}
+  await m.doc('meta/claude-merge').set({at:new Date().toISOString(),written:n,copies});
+  render();toast(n?'Merged '+n+' item'+(n===1?'':'s')+' from this computer into your synced data'+(copies?' ('+copies+' saved as “from computer” copies)':''):'Your data is already in sync');}
 async function boot(){
   render();
-  if(window.claude&&window.claude.use){try{db=await window.claude.use('db');}catch(x){db=null;}try{dl=await window.claude.use('downloads');}catch(x){dl=null;}try{mcp=await window.claude.use('mcp');}catch(x){mcp=null;}}
+  if(window.claude&&window.claude.use){try{db=await window.claude.use('db');}catch(x){db=null;}try{dl=await window.claude.use('downloads');}catch(x){dl=null;}try{mcp=await window.claude.use('mcp');}catch(x){mcp=null;}
+    if(mcp){$('#tagline').textContent='Connecting to your synced data… (allow Supabase if Claude asks)';const m=await mcpStart();if(m){legacyDb=db;db=m;S.linked=true;$('#tagline').textContent='Synced with your phone app';setTimeout(()=>{m.start();mergeLegacy().catch(e=>toast('Couldn’t merge this computer’s data yet ('+((e&&(e.code||e.message))||'error')+')'));},2500);}else{S.linked=false;$('#tagline').textContent='Not syncing with your phone app: allow the Supabase connector for this page, then reload. Showing this computer’s copy.';}}}
   else if(/^https?:$/.test(location.protocol)&&!/[?&]local=1/.test(location.search)){const r=await sbStart();if(r==='auth')return;if(r===false){$('#tagline').textContent='Can’t reach your online database right now. Check your connection and reopen the app.';return;}S.auth=null;$('#tagline').textContent='Synced across your devices · '+S.user;}
   if(!db){try{Object.keys(localStorage).forEach(k=>{if(k.startsWith('cpl:c:')){const c=JSON.parse(localStorage.getItem(k));S.clients[c.id]=c;}if(k.startsWith('cpl:fp:'))S.fp[k.slice(7)]=JSON.parse(localStorage.getItem(k)).rows||[];if(k.startsWith('cpl:p:')){const q=JSON.parse(localStorage.getItem(k));S.lib[q.id]=q;}if(k.startsWith('cpl:b:')){const q=JSON.parse(localStorage.getItem(k));S.blocks[q.id]=q;}if(k.startsWith('cpl:k:'))S.k1080[k.slice(6)]=JSON.parse(localStorage.getItem(k)).rows||[];if(k.startsWith('cpl:sync:')){S.sync[k.slice(9)]=JSON.parse(localStorage.getItem(k));}});const s=localStorage.getItem('cpl:set');if(s)S.set=Object.assign(S.set,JSON.parse(s));}catch(x){}
     $('#tagline').textContent='Saved on this device only (offline copy).';render();return;}
