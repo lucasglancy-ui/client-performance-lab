@@ -142,7 +142,7 @@ const TYPES={teen:'Teen athlete',adult:'Adult fitness',runner:'Adult runner'};
 const DEFAULT_SET={groups:['Private','HS group'],videos:{},sessionMin:60,unit:'lb',swc:0.2,baseN:6,
   keyMetric:{teen:'Jump Height',adult:'Jump Height',runner:'mRSI'},
   hs:{'Jump Height':13.16,'Jump Momentum':180,'Relative Propulsive Impulse':5.39,'Time To Takeoff':0.79,'Relative Force at Min Displacement':232,'Braking RFD':5438,'Countermovement Depth':-13.55},
-  keepMetrics:'jump height|momentum|propulsive impulse|propulsive net impulse|time to takeoff|mrsi|^rsi|takeoff velocity|force at min displacement|braking rfd|countermovement depth|peak relative propulsive|relative braking impulse|peak force|relative peak force|contact time|system weight|flight time',
+  keepMetrics:'jump height|momentum|propulsive impulse|propulsive net impulse|time to takeoff|rsi|takeoff velocity|force at min displacement|braking rfd|countermovement depth|peak relative propulsive|relative braking impulse|peak force|relative peak force|time to peak force|contact time|system weight|flight time|peak power',
   sprintTests:['10 yd','20 yd','Flying 10','5-0-5 L','5-0-5 R'],lifts:['Trap bar deadlift','Back squat','Bench press','Split squat']};
 const S={clients:{},fp:{},lib:{},blocks:{},sync:{},k1080:{},set:JSON.parse(JSON.stringify(DEFAULT_SET)),view:'brief',cid:null,sess:{date:null,group:'',rows:{}},imp:null,weeks:12,fpTest:'',fpMetric:''};
 let db=null,dl=null,mcp=null;
@@ -236,6 +236,8 @@ function timeline(c){return (W,H)=>{
   const nt=W<520?4:8;for(let k=0;k<=nt;k++){const d=addD(d0,Math.round(span*k/nt));if(d>d1)continue;g+='<text x="'+X(d)+'" y="'+(H-6)+'" text-anchor="'+(k===0?'start':k===nt?'end':'middle')+'">'+fmtD(d)+'</text>';}
   return g;};}
 
+function keepRe(){if(S.set.keepMetrics===OLD_KEEP)S.set.keepMetrics=DEFAULT_SET.keepMetrics;try{return new RegExp(S.set.keepMetrics,'i');}catch(e){return new RegExp(DEFAULT_SET.keepMetrics,'i');}}
+const OLD_KEEP='jump height|momentum|propulsive impulse|propulsive net impulse|time to takeoff|mrsi|^rsi|takeoff velocity|force at min displacement|braking rfd|countermovement depth|peak relative propulsive|relative braking impulse|peak force|relative peak force|contact time|system weight|flight time';
 /* ---------- CSV import (multi-athlete Hawkin) ---------- */
 function parseCSV(t){const rows=[];let row=[],f='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'&&t[i+1]==='"'){f+='"';i++;}else if(c==='"')q=false;else f+=c;}else if(c==='"')q=true;else if(c===','||c==='\t'){row.push(f);f='';}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f='';}else f+=c;}if(f||row.length){row.push(f);rows.push(row);}return rows.filter(r=>r.some(x=>x.trim()!==''));}
 function toISO(v){v=String(v==null?'':v).trim().replace(/^"|"$/g,'');if(!v)return null;
@@ -244,30 +246,47 @@ function toISO(v){v=String(v==null?'':v).trim().replace(/^"|"$/g,'');if(!v)retur
   m=v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/);if(m){const y=m[3].length===2?'20'+m[3]:m[3];let mo=+m[1],da=+m[2];if(mo>12)[mo,da]=[da,mo];return y+'-'+String(mo).padStart(2,'0')+'-'+String(da).padStart(2,'0');}
   const d=new Date(v.replace(/ at /i,' '));return isNaN(d)?null:iso(new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())));}
 function parseHawkin(text){
-  text=String(text).replace(/^﻿/,'');const rows=parseCSV(text).map(r=>r.map(c=>String(c).replace(/^﻿/,'').trim()));if(rows.length<2)return {err:'That file has no data rows.'};
+  text=String(text).replace(/^\uFEFF/,'');const rows=parseCSV(text).map(r=>r.map(c=>String(c).replace(/^\uFEFF/,'').trim()));if(rows.length<2)return {err:'That file has no data rows.'};
   const isDateH=h=>/date|timestamp|^time$|date ?time|recorded/i.test(h);
-  const hi=rows.slice(0,15).findIndex(r=>r.filter(Boolean).length>=3&&r.some(isDateH));if(hi<0)return {err:'Couldn’t find a date column. First row: '+rows[0].slice(0,8).join(', ')};
-  const hd=rows[hi],body=rows.slice(hi+1);
-  const cand=hd.map((h,i)=>i).filter(i=>isDateH(hd[i]));const score=i=>body.slice(0,20).filter(r=>toISO(r[i])).length;const di=cand.sort((a,b)=>score(b)-score(a))[0];
-  if(!score(di))return {err:'Couldn’t read the dates in “'+hd[di]+'”.'};
+  const numLike=v=>/^-?[\d.,eE+\-\s%]+$/.test(v);const dateLike=v=>/^\d{1,4}[-\/.]\d{1,2}[-\/.]\d{1,4}/.test(v)||/^\d{9,13}(\.\d+)?$/.test(v);
+  const isHeader=r=>{const f=r.filter(Boolean);return f.length>=3&&r.some(isDateH)&&f.filter(x=>!numLike(x)&&!dateLike(x)).length>=f.length*.6;};
+  // Split into sections: a mixed export can repeat the header with different columns for each test type.
+  const secs=[];rows.forEach(r=>{if(isHeader(r))secs.push({hd:r,body:[]});else if(secs.length)secs[secs.length-1].body.push(r);});
+  if(!secs.length)return {err:'Couldn’t find a date column. First row: '+rows[0].slice(0,8).join(', ')};
   const looksId=v=>/^[A-Za-z0-9_-]{16,}$/.test(v)&&/[A-Z]/.test(v)&&/[a-z]/.test(v);
-  const ai=hd.findIndex((h,i)=>/^(athlete( name)?|name|athlete full name)$/i.test(h)&&!body.slice(0,10).every(r=>looksId(r[i]||'')));
-  const fi=hd.findIndex(h=>/^first ?name$/i.test(h)),li=hd.findIndex(h=>/^last ?name$/i.test(h));
-  const typeC=hd.map((h,i)=>i).filter(i=>/test.?type|test name|^type$|^test$|^movement( name)?$|protocol/i.test(hd[i]));
-  const ti=typeC.find(i=>{const vals=body.map(r=>r[i]).filter(Boolean);return vals.length&&new Set(vals).size<=Math.max(6,vals.length*.3)&&!vals.slice(0,10).every(looksId)&&!vals.every(v=>isFinite(parseFloat(v)));})??-1;
-  const idCols=new Set(hd.map((h,i)=>i).filter(i=>{const v=body.slice(0,20).map(r=>r[i]).filter(Boolean);return v.length&&v.every(looksId);}));
-  const keep=new RegExp(S.set.keepMetrics,'i');
-  const skip=new Set([di,ti,ai,fi,li,...idCols]);hd.forEach((h,i)=>{if(i!==di&&(isDateH(h)||/athlete|name|tag|^time$|^id$| id$|trial|group|team|position|excluded|segment|email|external|note/i.test(h)))skip.add(i);});
-  const nameOf=r=>ai>=0?r[ai]:(fi>=0||li>=0?[r[fi]||'',r[li]||''].join(' ').trim():'');
-  let mis=0;const groups={};
-  body.forEach(r=>{while(r.length>hd.length&&r[r.length-1]==='')r=r.slice(0,-1);if(r.length!==hd.length){mis++;return;}const d=toISO(r[di]);if(!d)return;if(r.some((c,i)=>/excluded/i.test(hd[i]||'')&&/^(true|yes|1)$/i.test(c)))return;
-    const who=nameOf(r)||'(no name)';const tt=ti>=0&&r[ti]?r[ti]:'CMJ';const key=who+'|'+d+'|'+tt;const g=groups[key]=groups[key]||{who,date:d,test:tt,trials:[]};const m={};
-    hd.forEach((h,i)=>{if(skip.has(i)||!h||!keep.test(h))return;const raw=r[i];if(raw===''||raw==null)return;if(!/^-?[\d.,eE+\-\s%]+$/.test(raw))return;const v=parseFloat(raw.replace(/[^0-9.\-eE]/g,''));if(isFinite(v))m[h]=v;});if(Object.keys(m).length)g.trials.push(m);});
+  const keep=keepRe();
+  const normTest=t=>{t=String(t||'').replace(/\s+/g,' ').trim();if(/^cmj$/i.test(t))return 'Countermovement Jump';if(/^sj$/i.test(t))return 'Squat Jump';if(/^imtp$/i.test(t))return 'Isometric Test';if(/^(dj|drop)$/i.test(t))return 'Drop Jump';return t;};
+  const guessTest=m=>{const k=Object.keys(m).join('|');if(/contact time|rsi(?!.*modified)/i.test(k)&&!/countermovement depth/i.test(k))return 'Reactive Jump';if(/peak force/i.test(k)&&!/jump height|flight time/i.test(k))return 'Isometric Test';if(/jump height|flight time/i.test(k))return 'Countermovement Jump';return 'Force Plate Test';};
+  const isSummary=v=>/^(average|averages|mean|avg\.?|sd|std\.? ?dev|total|summary)$/i.test(v||'');
+  let mis=0,dated=0,named=false,noMet=0,anyDate=false;const groups={},fullKept={};
+  secs.forEach(({hd,body})=>{
+    const cand=hd.map((h,i)=>i).filter(i=>isDateH(hd[i]));const score=i=>body.slice(0,30).filter(r=>toISO(r[i])).length;const di=cand.sort((a,b)=>score(b)-score(a))[0];
+    if(di==null||!score(di))return;anyDate=true;
+    const ai=hd.findIndex((h,i)=>/^(athlete( name)?|name|athlete full name|full name)$/i.test(h)&&!body.slice(0,10).every(r=>looksId(r[i]||'')));
+    const fi=hd.findIndex(h=>/^first ?name$/i.test(h)),li=hd.findIndex(h=>/^last ?name$/i.test(h));if(ai>=0||fi>=0||li>=0)named=true;
+    const typeC=hd.map((h,i)=>i).filter(i=>/test.?type|test name|^type$|^test$|^movement( name)?$|protocol|^exercise$/i.test(hd[i]));
+    const ti=typeC.find(i=>{const vals=body.map(r=>r[i]).filter(Boolean);return vals.length&&new Set(vals).size<=Math.max(12,vals.length*.5)&&!vals.slice(0,10).every(looksId)&&!vals.every(v=>isFinite(parseFloat(v)));})??-1;
+    const idCols=new Set(hd.map((h,i)=>i).filter(i=>{const v=body.slice(0,20).map(r=>r[i]).filter(Boolean);return v.length&&v.every(looksId);}));
+    const skip=new Set([di,ti,ai,fi,li,...idCols]);hd.forEach((h,i)=>{if(i!==di&&(isDateH(h)||/athlete|name|tag|^time$|^id$| id$|trial|group|team|position|excluded|segment|email|external|note|^type$|test.?type/i.test(h)))skip.add(i);});
+    const nameOf=r=>ai>=0?r[ai]:(fi>=0||li>=0?[r[fi]||'',r[li]||''].join(' ').trim():'');
+    body.forEach(r=>{r=r.slice();while(r.length>hd.length&&r[r.length-1]==='')r.pop();if(r.length>hd.length){mis++;return;}while(r.length<hd.length)r.push('');
+      const d=toISO(r[di]);if(!d)return;dated++;if(r.some((c,i)=>/excluded/i.test(hd[i]||'')&&/^(true|yes|1)$/i.test(c)))return;
+      const who=nameOf(r)||'(no name)';if(isSummary(who)||(ti>=0&&isSummary(r[ti])))return;
+      const all={},m={};hd.forEach((h,i)=>{if(skip.has(i)||!h)return;const raw=r[i];if(raw===''||raw==null||!numLike(raw))return;const v=parseFloat(raw.replace(/[^0-9.\-eE]/g,''));if(!isFinite(v))return;all[h]=v;if(keep.test(h))m[h]=v;});
+      if(!Object.keys(all).length){noMet++;return;}
+      const tt=normTest(ti>=0?r[ti]:'')||guessTest(all);const key=who+'|'+d+'|'+tt;const g=groups[key]=groups[key]||{who,date:d,test:tt,trials:[],full:[]};
+      g.trials.push(m);g.full.push(all);});
+  });
+  if(!anyDate)return {err:'Couldn’t read the dates in this file.'};
+  // A test whose columns match none of the kept metrics would otherwise vanish: keep all of its numbers instead.
+  const testHasKept={};Object.values(groups).forEach(g=>{if(g.trials.some(t=>Object.keys(t).length))testHasKept[g.test]=true;});
+  Object.values(groups).forEach(g=>{if(!testHasKept[g.test]){g.trials=g.full;fullKept[g.test]=1;}g.trials=g.trials.filter(t=>Object.keys(t).length);delete g.full;});
   // body-weight sanity per athlete
   const byWho={};Object.values(groups).forEach(g=>{(byWho[g.who]=byWho[g.who]||[]).push(g);});let odd=0;
   Object.values(byWho).forEach(gs=>{const w=gs.flatMap(g=>g.trials.map(t=>t['System Weight'])).filter(v=>v>0).sort((a,b)=>a-b);if(!w.length)return;const med=w[Math.floor(w.length/2)];gs.forEach(g=>{const before=g.trials.length;g.trials=g.trials.filter(t=>!(t['System Weight']>0)||Math.abs(t['System Weight']/med-1)<=0.2);odd+=before-g.trials.length;});});
-  const recs={};Object.values(groups).forEach(g=>{if(!g.trials.length)return;const keys=[...new Set(g.trials.flatMap(t=>Object.keys(t)))];const mn={},bs={};keys.forEach(k=>{const v=g.trials.map(t=>t[k]).filter(x=>x!=null);mn[k]=mean(v);bs[k]=lowerBetter(k)?Math.min(...v):Math.max(...v);});(recs[g.who]=recs[g.who]||[]).push({date:g.date,test:g.test,n:g.trials.length,mean:mn,best:bs});});
-  return {recs,mis,odd,named:ai>=0||fi>=0||li>=0};
+  const recs={},tests={};Object.values(groups).forEach(g=>{if(!g.trials.length)return;const keys=[...new Set(g.trials.flatMap(t=>Object.keys(t)))];const mn={},bs={};keys.forEach(k=>{const v=g.trials.map(t=>t[k]).filter(x=>x!=null);mn[k]=mean(v);bs[k]=lowerBetter(k)?Math.min(...v):Math.max(...v);});(recs[g.who]=recs[g.who]||[]).push({date:g.date,test:g.test,n:g.trials.length,mean:mn,best:bs});tests[g.test]=(tests[g.test]||0)+1;});
+  if(!Object.keys(recs).length)return {err:'Found '+dated+' dated rows but no test numbers in them. Check that the file is a Hawkin Tests export.'};
+  return {recs,mis,odd,named,tests,noMet,fullKept:Object.keys(fullKept)};
 }
 
 /* ---------- views ---------- */
@@ -788,7 +807,7 @@ function importTRL(data,cid){const c=S.clients[cid];if(!c)return 'Pick a client 
     c.workouts.push({id:wid,date:s.date,title:s.title||'Strength session',blocks:[{id:uid(),name:'Session',rx:'',ex:(s.ex||[]).map(e=>({id:uid(),name:e.name||e.code||'Exercise',rx:e.target||'',kind:'lift',sets:(e.sets||[]).map(x=>({w:x.w??'',r:x.r??'',note:x.rpe?'RPE '+x.rpe:''})),done:(e.sets||[]).length>0,note:''}))}],session:{min:s.min||'',rpe:s.rpe||'',note:s.notes||''},from:'Training Response Lab'});nW++;
     if(s.min&&s.rpe&&!c.sessions.some(x=>x.wid===wid)){c.sessions.push({id:uid(),date:s.date,kind:'coached',type:s.title||'Strength session',min:+s.min,rpe:+s.rpe,wid});nS++;}}));
   c.workouts.sort((a,b)=>a.date<b.date?-1:1);
-  const keep=new RegExp(S.set.keepMetrics,'i');const rows=S.fp[cid]=S.fp[cid]||[];
+  const keep=keepRe();const rows=S.fp[cid]=S.fp[cid]||[];
   (data.fp||[]).forEach(r=>{const f=o=>{const x={};Object.keys(o||{}).forEach(k=>{if(keep.test(k))x[k]=o[k];});return x;};const rec={date:r.date,test:r.test,n:r.n,mean:f(r.mean),best:f(r.best)};if(!Object.keys(rec.mean).length&&!Object.keys(rec.best).length)return;const i=rows.findIndex(x=>x.date===r.date&&x.test===r.test);if(i>=0)rows[i]=rec;else{rows.push(rec);nF++;}});
   if((data.acts||[]).length||(data.well||[]).length){const Y=syncOf(cid);const k={};Y.acts.concat(data.acts||[]).forEach(a=>k[a.id]=a);Y.acts=Object.values(k).sort((a,b)=>a.date<b.date?1:-1).slice(0,900);const w={};(data.well||[]).concat(Y.well).forEach(x=>w[x.date]=x);Y.well=Object.values(w).sort((a,b)=>a.date<b.date?-1:1).slice(-400);if(!Y.plan.length)Y.plan=data.plan||[];Y.updated=Y.updated||data.exported;saveSync(cid);}
   saveClient(c);saveFP(cid);return 'Imported '+nW+' workouts, '+nS+' session loads and '+nF+' force-plate test days into '+c.name+'.';}
@@ -869,7 +888,7 @@ function viewImport(){
   const im=S.imp;if(im){
     if(im.err)return h+'<div class="alert">'+esc(im.err)+'</div>';
     const names=Object.keys(im.recs);const byName={};Object.values(S.clients).forEach(c=>byName[c.name.toLowerCase()]=c);
-    h+='<div class="card"><h3>Review before importing</h3><div class="note">'+names.length+' athlete'+(names.length===1?'':'s')+' · '+Object.values(im.recs).reduce((a,r)=>a+r.length,0)+' test days'+(im.mis?' · skipped '+im.mis+' rows whose column count didn’t match the header':'')+(im.odd?' · skipped '+im.odd+' trials with an implausible body weight':'')+(im.named?'':' · no athlete-name column found, so all rows go to one client')+'</div>'
+    h+='<div class="card"><h3>Review before importing</h3><div class="note">'+names.length+' athlete'+(names.length===1?'':'s')+' · '+Object.values(im.recs).reduce((a,r)=>a+r.length,0)+' test days'+(im.mis?' · skipped '+im.mis+' rows whose column count didn’t match the header':'')+(im.odd?' · skipped '+im.odd+' trials with an implausible body weight':'')+(im.named?'':' · no athlete-name column found, so all rows go to one client')+'</div>'+(im.tests?'<div class="row" style="gap:6px;margin:8px 0">'+Object.keys(im.tests).sort().map(t=>'<span class="pill">'+esc(t)+' · '+im.tests[t]+' test day'+(im.tests[t]===1?'':'s')+'</span>').join('')+'</div>':'')+(im.fullKept&&im.fullKept.length?'<div class="note">'+esc(im.fullKept.join(', '))+': none of the columns are on your kept-metrics list (Settings), so all of their numbers were kept.</div>':'')+(im.noMet?'<div class="note">Skipped '+im.noMet+' rows with a date but no numbers.</div>':'')
      +'<div class="scroll"><table><thead><tr><th>Name in file</th><th class="n">Test days</th><th>Tests</th><th>Goes to</th></tr></thead><tbody>'+names.map(n=>{const ex=byName[n.toLowerCase()];const sel=im.map[n]??(ex?ex.id:'new:teen');return '<tr><td>'+esc(n)+'</td><td class="n">'+im.recs[n].length+'</td><td>'+esc([...new Set(im.recs[n].map(r=>r.test))].join(', '))+'</td><td><select data-map="'+esc(n)+'" style="width:auto">'+Object.keys(TYPES).map(k=>'<option value="new:'+k+'"'+(sel==='new:'+k?' selected':'')+'>New client · '+TYPES[k]+'</option>').join('')+Object.values(S.clients).sort((a,b)=>a.name.localeCompare(b.name)).map(c=>'<option value="'+esc(c.id)+'"'+(sel===c.id?' selected':'')+'>'+esc(c.name)+'</option>').join('')+'<option value="skip"'+(sel==='skip'?' selected':'')+'>Skip</option></select></td></tr>';}).join('')+'</tbody></table></div>'
      +'<div class="form" style="margin-top:10px"><label class="f">Group for new clients<select id="impGroup"><option value="">—</option>'+S.set.groups.map(g=>'<option>'+esc(g)+'</option>').join('')+'</select></label></div><div class="row" style="margin-top:10px"><button class="btn pri" type="button" data-act="doImport">Import</button><button class="btn" type="button" data-act="cancelImp">Cancel</button></div><p class="note">Re-importing the same tests replaces those days for that athlete; other days and other tests are kept.</p></div>';
   }
@@ -1190,7 +1209,7 @@ async function boot(){
   db.collection('programs').onSnapshot(s=>{s.docs.forEach(d=>{if(!saveT['p:'+d.id])S.lib[d.id]=JSON.parse(JSON.stringify(d.data()));});Object.keys(S.lib).forEach(id=>{if(!s.docs.some(d=>d.id===id)&&!s.metadata.hasPendingWrites&&!s.metadata.fromCache)delete S.lib[id];});render();},()=>{});
   db.collection('k1080').onSnapshot(s=>{s.docs.forEach(d=>S.k1080[d.id]=JSON.parse(JSON.stringify(d.data().rows||[])));render();},()=>{});
   db.collection('fp').onSnapshot(s=>{s.docs.forEach(d=>S.fp[d.id]=JSON.parse(JSON.stringify(d.data().rows||[])));render();},()=>{});
-  db.doc('settings/main').onSnapshot(s=>{if(s.exists)S.set=Object.assign(JSON.parse(JSON.stringify(DEFAULT_SET)),JSON.parse(JSON.stringify(s.data())));render();},()=>{});
+  db.doc('settings/main').onSnapshot(s=>{if(s.exists){S.set=Object.assign(JSON.parse(JSON.stringify(DEFAULT_SET)),JSON.parse(JSON.stringify(s.data())));if(S.set.keepMetrics===OLD_KEEP)S.set.keepMetrics=DEFAULT_SET.keepMetrics;}render();},()=>{});
 }
 boot();
 }
