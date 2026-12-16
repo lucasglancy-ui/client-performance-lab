@@ -164,7 +164,7 @@ const lowerBetter=m=>/time to take|contraction time|time to peak|duration|contac
 /* ---------- storage ---------- */
 const saveT={};
 function saveClient(c,now){if(!db){try{localStorage.setItem('cpl:c:'+c.id,JSON.stringify(c));}catch(e){}return;}clearTimeout(saveT[c.id]);const go=async()=>{try{await db.doc('clients/'+c.id).set(JSON.parse(JSON.stringify(c)));}catch(e){toast('Could not save '+c.name+' ('+(e&&e.code||'error')+')');}};if(now)return go();saveT[c.id]=setTimeout(go,600);}
-async function saveFP(id){const doc={rows:S.fp[id]||[]};if(!db){try{localStorage.setItem('cpl:fp:'+id,JSON.stringify(doc));}catch(e){}return;}try{await db.doc('fp/'+id).set(doc);}catch(e){toast('Could not save force-plate data ('+(e&&e.code||'error')+')');}}
+async function saveFP(id,opt){if(db&&db.fresh&&!(opt&&opt.replace)){try{const srv=await db.fresh('fp/'+id);const rows=S.fp[id]=S.fp[id]||[];const have=new Set(rows.map(r=>r.date+'|'+r.test));((srv&&srv.rows)||[]).forEach(r=>{if(!have.has(r.date+'|'+r.test))rows.push(r);});}catch(e){}}const doc={rows:S.fp[id]||[]};if(!db){try{localStorage.setItem('cpl:fp:'+id,JSON.stringify(doc));}catch(e){}return;}try{await db.doc('fp/'+id).set(doc);}catch(e){toast('Could not save force-plate data ('+(e&&e.code||'error')+')');}}
 async function saveSet(){if(!db){try{localStorage.setItem('cpl:set',JSON.stringify(S.set));}catch(e){}return;}try{await db.doc('settings/main').set(JSON.parse(JSON.stringify(S.set)));}catch(e){}}
 async function delClient(id){delete S.clients[id];delete S.fp[id];if(db){try{await db.doc('clients/'+id).delete();await db.doc('fp/'+id).delete();}catch(e){}}else{try{localStorage.removeItem('cpl:c:'+id);localStorage.removeItem('cpl:fp:'+id);}catch(e){}}}
 function newClient(name,type,group){return {id:'c'+uid(),name:String(name).trim(),type:type||'teen',group:group||'',sport:'',wellness:type!=='teen',notes:'',created:todayISO(),sessions:[],lifts:[],sprints:[],workouts:[]};}
@@ -319,6 +319,20 @@ function viewSession(){
   h+='<div class="row"><button class="btn pri" type="button" data-act="saveSession">Save session</button><span class="note">Session RPE: 0 rest – 10 maximal, asked ~15 min after. Load = RPE × minutes.</span></div>';
   return h;
 }
+
+/* Every force plate test day for a client, so nothing is hidden by the timeline's range or test */
+const FP_KEY=[/^jump height/i,/^mrsi$/i,/^rsi$/i,/^peak force$/i,/^relative peak force$/i,/peak relative propulsive power/i,/^contact time/i,/^time to peak force/i,/^system weight$/i];
+function fpKeyMets(rows){const all=[...new Set(rows.flatMap(r=>Object.keys(r.mean||{})))];const out=[];FP_KEY.forEach(re=>{const k=all.find(x=>re.test(x));if(k&&!out.includes(k)&&out.length<3)out.push(k);});all.forEach(k=>{if(out.length<3&&!out.includes(k))out.push(k);});return out;}
+function fpHistoryCard(c){const rows=(S.fp[c.id]||[]).slice().sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:String(a.test).localeCompare(String(b.test)));if(!rows.length)return '';
+  const tests=[...new Set(rows.map(r=>r.test))].sort();const f=S.fpHist&&tests.includes(S.fpHist)?S.fpHist:'';const show=f?rows.filter(r=>r.test===f):rows;
+  let h='<div class="card"><div class="head" style="margin-bottom:6px"><div><h3>Force plate tests</h3><div class="note">'+rows.length+' test day'+(rows.length>1?'s':'')+' saved · '+fmtD(rows[rows.length-1].date,{year:'numeric'})+' to '+fmtD(rows[0].date,{year:'numeric'})+' · every import is kept; a re-import of the same day and test replaces just that day</div></div></div>';
+  h+='<div class="row" style="gap:6px;margin-bottom:8px"><button class="btn sm'+(f?'':' pri')+'" type="button" data-fph="">All ('+rows.length+')</button>'+tests.map(t=>'<button class="btn sm'+(f===t?' pri':'')+'" type="button" data-fph="'+esc(t)+'">'+esc(t)+' ('+rows.filter(r=>r.test===t).length+')</button>').join('')+'</div>';
+  const groups=f?[f]:tests;h+=groups.map(t=>{const rs=show.filter(r=>r.test===t);if(!rs.length)return '';const ks=fpKeyMets(rs);const ag=aggFor(t);
+    return '<div class="scroll" style="margin-top:6px"><table><thead><tr><th>'+esc(t)+'</th><th class="n">Trials</th>'+ks.map(k=>'<th class="n">'+esc(k)+(ag==='best'?' (best)':'')+'</th>').join('')+'<th></th></tr></thead><tbody>'+rs.map(r=>'<tr><td>'+fmtD(r.date,{year:'numeric'})+'</td><td class="n">'+(r.n||'')+'</td>'+ks.map(k=>{const v=(r[ag]||r.mean||{})[k];return '<td class="n">'+(v==null?'–':fmt(v))+'</td>';}).join('')+'<td class="n"><button class="btn sm" type="button" data-fpdel="'+esc(c.id+'|'+r.date+'|'+r.test)+'" title="Remove this test day">Remove</button></td></tr>').join('')+'</tbody></table></div>';}).join('');
+  return h+'</div>';}
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-fph],[data-fpdel]');if(!b)return;const d=b.dataset;
+  if(d.fph!=null){S.fpHist=d.fph;render();return;}
+  if(d.fpdel){if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Tap again';return;}const [cid,date,...t]=d.fpdel.split('|');const test=t.join('|');S.fp[cid]=(S.fp[cid]||[]).filter(r=>!(r.date===date&&r.test===test));saveFP(cid,{replace:true});render();toast('Removed '+test+' on '+fmtD(date));}});
 function viewClient(){
   const c=S.clients[S.cid];const cs=roster();
   let h='<div class="head"><div><h2>'+(c?esc(c.name):'Client report')+'</h2>'+(c?'<div class="sub">'+TYPES[c.type]+(c.group?' · '+esc(c.group):'')+(c.sport?' · '+esc(c.sport):'')+'</div>':'')+'</div><div class="row"><select id="cSel" style="width:auto" aria-label="Client"><option value="">Choose client</option>'+cs.map(x=>'<option value="'+esc(x.id)+'"'+(x.id===S.cid?' selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select>'+(c?'<a class="btn" href="#workout" style="text-decoration:none">Workouts ('+(c.workouts||[]).length+')</a><button class="btn" type="button" data-act="copySum">Copy summary</button>'+(dl?'<button class="btn" type="button" data-act="dlSum">Download report</button>':''):'')+'</div></div>';
@@ -326,8 +340,9 @@ function viewClient(){
   const fl=flags(c);if(fl.length)h+='<div class="alert">'+fl.map(x=>esc(x[1])).join(' · ')+'</div>';
   if(c.connected){h+='<label class="row" style="margin:0 0 10px;gap:6px;font-weight:600"><input type="checkbox" id="connTog" style="width:auto"'+(S.showConn!==false?' checked':'')+'> Show connected data (Garmin, TrainingPeaks, Strava, HRV and sleep)</label>';if(S.showConn!==false)h+=connCard(c);}
   const tests=fpTests(c.id),test=S.fpTest&&tests.includes(S.fpTest)?S.fpTest:mainTest(c.id);const mets=test?[...new Set(fpRows(c.id).filter(r=>r.test===test).flatMap(r=>Object.keys(r.mean)))]:[];const met=S.fpMetric&&mets.includes(S.fpMetric)?S.fpMetric:(S.set.keyMetric[c.type]||mets[0]||'');
-  h+='<div class="card"><div class="head" style="margin-bottom:4px"><div><h3>Training and response on one timeline</h3><div class="note">Every panel shares the same dates.</div></div><div class="row"><select id="tw" style="width:auto">'+[8,12,26,52].map(n=>'<option value="'+n+'"'+(S.weeks===n?' selected':'')+'>'+n+' weeks</option>').join('')+'</select>'+(tests.length?'<select id="ft" style="width:auto">'+tests.map(t=>'<option'+(t===test?' selected':'')+'>'+esc(t)+'</option>').join('')+'</select><select id="fm" style="width:auto">'+mets.map(m=>'<option'+(m===met?' selected':'')+'>'+esc(m)+'</option>').join('')+'</select>':'')+'</div></div><div class="fig" style="height:'+(170*tlPanels(c).length+40)+'px"><svg id="c-tl"></svg></div></div>';
+  h+='<div class="card"><div class="head" style="margin-bottom:4px"><div><h3>Training and response on one timeline</h3><div class="note">Every panel shares the same dates.</div></div><div class="row"><select id="tw" style="width:auto">'+[8,12,26,52,104].map(n=>'<option value="'+n+'"'+(S.weeks===n?' selected':'')+'>'+(n===104?'2 years':n+' weeks')+'</option>').join('')+'</select>'+(tests.length?'<select id="ft" style="width:auto">'+tests.map(t=>'<option'+(t===test?' selected':'')+'>'+esc(t)+'</option>').join('')+'</select><select id="fm" style="width:auto">'+mets.map(m=>'<option'+(m===met?' selected':'')+'>'+esc(m)+'</option>').join('')+'</select>':'')+'</div></div><div class="fig" style="height:'+(170*tlPanels(c).length+40)+'px"><svg id="c-tl"></svg></div></div>';
   S.fpTest=test;S.fpMetric=met;chart('c-tl',timeline(c));
+  h+=fpHistoryCard(c);
   // teen HS comparison
   if(c.type==='teen'&&test&&/counter|cmj/i.test(test)){const last=fpRows(c.id).filter(r=>r.test===test).pop();if(last){h+='<div class="card"><h3>Latest CMJ vs high-school averages</h3><div class="note">'+fmtD(last.date,{year:'numeric'})+' · mean of '+last.n+' trial'+(last.n>1?'s':'')+'. HS averages are your Bando reference values (Settings).</div><div class="scroll"><table><thead><tr><th>Metric</th><th class="n">Athlete</th><th class="n">HS avg</th><th class="n">Diff</th></tr></thead><tbody>'+Object.keys(S.set.hs).filter(k=>last.mean[k]!=null).map(k=>{const a=last.mean[k],b=S.set.hs[k];const d=(Math.abs(a)/Math.abs(b)-1)*100;const good=lowerBetter(k)?d<0:d>0;return '<tr><td>'+esc(k)+'</td><td class="n">'+fmt(a)+'</td><td class="n">'+fmt(b)+'</td><td class="n"><span class="pill '+(Math.abs(d)<5?'':good?'g':'b')+'">'+(d>0?'+':'')+Math.round(d)+'%</span></td></tr>';}).join('')+'</tbody></table></div></div>';}}
   h+=k1080Card(c);
@@ -1078,11 +1093,11 @@ document.addEventListener('click',e=>{
   if(a==='copySum'){navigator.clipboard.writeText(summary(cur(),false)).then(()=>toast('Summary copied')).catch(()=>toast('Copy was blocked'));}
   if(a==='dlSum'){const c=cur();dl.save({filename:c.name.replace(/[^a-z0-9]+/gi,'-').toLowerCase()+'-report-'+todayISO()+'.html',data:summary(c,true)}).then(()=>toast('Report ready')).catch(()=>toast('Download cancelled'));}
   if(a==='cancelImp'){S.imp=null;render();}
-  if(a==='doImport'){const im=S.imp;const grp=$('#impGroup').value;let nc=0,nd=0;const touched=new Set();
+  if(a==='doImport'){const im=S.imp;const grp=$('#impGroup').value;let nc=0,nd=0,nu=0;const touched=new Set();
     Object.keys(im.recs).forEach(n=>{const sel=document.querySelector('[data-map="'+CSS.escape(n)+'"]').value;if(sel==='skip')return;let id=sel;
       if(sel.startsWith('new:')){const c=newClient(n,sel.slice(4),grp);S.clients[c.id]=c;saveClient(c,true);id=c.id;nc++;}
-      const rows=S.fp[id]=S.fp[id]||[];im.recs[n].forEach(r=>{const i=rows.findIndex(x=>x.date===r.date&&x.test===r.test);if(i>=0)rows[i]=r;else rows.push(r);nd++;});touched.add(id);});
-    touched.forEach(id=>saveFP(id));S.imp=null;location.hash='roster';render();toast('Imported '+nd+' test days'+(nc?', '+nc+' new client'+(nc>1?'s':''):''));}
+      const rows=S.fp[id]=S.fp[id]||[];im.recs[n].forEach(r=>{const i=rows.findIndex(x=>x.date===r.date&&x.test===r.test);if(i>=0){rows[i]=r;nu++;}else rows.push(r);nd++;});touched.add(id);});
+    touched.forEach(id=>saveFP(id));S.imp=null;location.hash='roster';render();toast('Imported '+nd+' test days: '+(nd-nu)+' new, '+nu+' replaced (same day and test). Earlier test days are kept'+(nc?' · '+nc+' new client'+(nc>1?'s':''):''));}
 });
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
   if(t.id==='rf'){S.rosterF=t.value;render();}
@@ -1288,6 +1303,7 @@ function mcpDB(){
       if(changed.length||gone.length)emit(changed.concat(gone));S.linkErr=null;}
     catch(e){S.linkErr=(e&&(e.code||e.message))||'error';}finally{busy=false;}}
   const api={loadAll,has:p=>!!cache[p],get:p=>cache[p]?cache[p].data:undefined,
+    async fresh(p){const r=await sq('select path, data, updated_at from public.docs where path='+sqlStr(p));if(r[0])cache[p]={data:r[0].data,at:r[0].updated_at};return r[0]?r[0].data:null;},
     start(){if(!polling){polling=setInterval(poll,15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();});}},
     collection(name){return {onSnapshot(cb,err){(cs[name]=cs[name]||[]).push(cb);setTimeout(()=>cb(snapC(name)),0);return ()=>{};}};},
     doc(path){return {
