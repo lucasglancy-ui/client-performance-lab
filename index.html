@@ -166,6 +166,13 @@ i.k{display:inline-block;width:9px;height:9px;border-radius:3px;margin:0 3px 0 6
 .cl-scale{display:flex;gap:6px;margin-top:6px}.cl-scale button{flex:1;min-height:44px;border:1px solid var(--line);background:var(--bg);border-radius:10px;font-weight:700;cursor:pointer}.cl-scale button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .cl-foot{text-align:center;margin:20px 0 10px}
 @media (max-width:420px){.cl-kpis b{font-size:22px}.cl-set input{width:48px}.cl-hero h2{font-size:26px}}
+
+/* phone safe areas (notch / status bar) */
+.top{padding-top:env(safe-area-inset-top,0px)}
+.wrap{padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+nav{top:env(safe-area-inset-top,0px)}
+body::before{content:"";position:fixed;left:0;right:0;top:0;height:env(safe-area-inset-top,0px);background:var(--band);z-index:50}
+main .wrap{padding-bottom:max(60px,calc(env(safe-area-inset-bottom,0px) + 40px))}
 </style>
 </head>
 <body>
