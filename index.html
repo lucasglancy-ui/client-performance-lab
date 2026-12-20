@@ -195,6 +195,13 @@ body.cl-dragging{user-select:none;-webkit-user-select:none}body.cl-dragging .cl-
 .cl-kpis4{grid-template-columns:repeat(4,minmax(0,1fr))}.cl-kpis4 b{font-size:20px}@media (max-width:420px){.cl-kpis4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .rtg{display:grid;grid-template-columns:26px minmax(160px,1.4fr) minmax(90px,.8fr) minmax(140px,1.4fr) minmax(120px,1fr) auto;gap:6px;align-items:center;margin-bottom:6px}.rtg input{padding:6px 8px;font-size:14px}.rth{font-size:12px;color:var(--mut);font-weight:600;margin-bottom:4px}
 @media (max-width:760px){.rtg{grid-template-columns:22px 1fr 1fr;}.rtg input[data-rte$="|note"],.rtg input[data-rte$="|video"]{grid-column:2/-1}.rth{display:none}}
+
+.cl-hero{position:relative}.cl-gear{position:absolute;top:10px;right:10px;width:36px;height:36px;border-radius:10px;border:0;background:rgba(255,255,255,.12);color:#fff;display:grid;place-items:center;cursor:pointer}.cl-gear:hover{background:rgba(255,255,255,.22)}
+.cl-hero .cl-ring{margin-top:28px}
+.cl-set-r{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 12px;border-top:1px solid var(--line);font-size:15px}.cl-set-r:first-child{border-top:0}.cl-set-r>span{color:var(--mut)}.cl-set-r b{text-align:right;overflow-wrap:anywhere}
+.cl-set-sub{border-top:1px solid var(--line);margin:12px -14px -12px;padding:12px 14px}
+.cl-steps{margin:10px 0 0;padding-left:20px;font-size:14px;line-height:1.5}.cl-tag.ok{background:var(--ok);color:#fff}
+.cl-lnk{border:0;background:none;padding:0;color:var(--blue);font:inherit;font-weight:600;cursor:pointer;text-decoration:underline}
 </style>
 </head>
 <body>
@@ -1297,7 +1304,7 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
 addEventListener('hashchange',render);
 /* ---------- Supabase (used only outside Claude, e.g. the GitHub Pages app) ---------- */
 const SB_URL='https://pkycnrehjtpzathfmyiu.supabase.co',SB_KEY='sb_publishable_lpDuILJvTPVpfmjDG6NywQ_Q7Z4VhXs';
-let sb=null;
+let sb=null;const APP_VER='2026.12.20';
 function sbDB(c){
   const snapOf=rows=>({docs:rows.map(r=>({id:r.path.split('/')[1],data:()=>r.data})),metadata:{fromCache:false,hasPendingWrites:false}});
   const subs=[];let chan=null,tmr={};
@@ -1335,7 +1342,7 @@ async function sbStart(){
   if(role!=='coach'){
     if(role==='none'&&S.inviteCode){const {error}=await sb.rpc('claim_invite',{p_code:S.inviteCode});if(!error){try{localStorage.removeItem('cpl:invite');}catch(e){}location.href=location.pathname;return 'auth';}S.auth={mode:'code',email:data.session.user.email,msg:error.message};render();return 'auth';}
     if(role==='none'){S.auth={mode:'code',email:data.session.user.email};render();return 'auth';}
-    S.cmode=true;S.auth=null;$('#tagline').textContent='Your training · '+data.session.user.email;clientEvents();cLoad();render();return 'auth';}
+    S.cmode=true;S.auth=null;S.cemail=data.session.user.email;$('#tagline').textContent='Your training · '+data.session.user.email;clientEvents();cLoad();render();return 'auth';}
   db=sbDB(sb);S.user=data.session.user.email;return true;}
 
 /* ---------- client logins (GitHub app + Supabase only) ---------- */
@@ -1383,10 +1390,11 @@ function clientHTML(){const V=S.cv;if(!V)return '<div class="cl"><div class="emp
   const wk=H.filter(x=>x.date>=cMon(t)&&x.date<=addD(cMon(t),6));const wkDone=wk.filter(x=>cState(x)==='done').length;
   const streak=(()=>{let n=0,m=cMon(t);const thisWk=wk.length&&wk.some(x=>x.done);if(!thisWk)m=addD(m,-7);for(;;){const ws=H.filter(x=>x.date>=m&&x.date<=addD(m,6));if(ws.some(x=>x.done)){n++;m=addD(m,-7);}else break;}return n;})();
   const hr=new Date().getHours();const rw=V.runPlan&&V.runPlan.weeks?V.runPlan.weeks.find(w=>t>=w.start&&t<=addD(w.start,6)):null;
-  let h='<div class="cl"><div class="cl-hero"><div><div class="cl-hi">Good '+(hr<12?'morning':hr<17?'afternoon':'evening')+'</div><h2>'+esc((V.name||'').split(' ')[0])+'</h2><div class="cl-pills">'+(streak?'<span>🔥 '+streak+'-week streak</span>':'')+(wk.length?'<span>'+wkDone+' of '+wk.length+' workouts this week</span>':'')+(rw?'<span>'+rw.planned+' mi planned this week</span>':'')+'</div></div>'+(wk.length?cRing(wkDone/wk.length,74,wkDone+'/'+wk.length):rw?cRing(0,74,rw.planned+'<tspan font-size="10"> mi</tspan>'):cRing(0,74,'0/0'))+'</div>';
-  const isRun=!!(V.runner||(V.runPlan&&V.runPlan.weeks&&V.runPlan.weeks.length));const tabs=(isRun?[['r','Run']]:[]).concat([['w',isRun?'Strength':'Workouts'],['p','Progress']]).concat(V.checkins?[['c','Check-in']]:[]);const tab=S.ctab&&tabs.some(x=>x[0]===S.ctab)?S.ctab:tabs[0][0];
+  let h='<div class="cl"><div class="cl-hero"><button type="button" class="cl-gear" data-ctab="s" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button><div><div class="cl-hi">Good '+(hr<12?'morning':hr<17?'afternoon':'evening')+'</div><h2>'+esc((V.name||'').split(' ')[0])+'</h2><div class="cl-pills">'+(streak?'<span>🔥 '+streak+'-week streak</span>':'')+(wk.length?'<span>'+wkDone+' of '+wk.length+' workouts this week</span>':'')+(rw?'<span>'+rw.planned+' mi planned this week</span>':'')+'</div></div>'+(wk.length?cRing(wkDone/wk.length,74,wkDone+'/'+wk.length):rw?cRing(0,74,rw.planned+'<tspan font-size="10"> mi</tspan>'):cRing(0,74,'0/0'))+'</div>';
+  const isRun=!!(V.runner||(V.runPlan&&V.runPlan.weeks&&V.runPlan.weeks.length)||(V.runna&&V.runna.weeks&&V.runna.weeks.length));const tabs=(isRun?[['r','Run']]:[]).concat([['w',isRun?'Strength':'Workouts'],['p','Progress']]).concat(V.checkins?[['c','Check-in']]:[]);const tab=S.ctab==='s'?'s':S.ctab&&tabs.some(x=>x[0]===S.ctab)?S.ctab:tabs[0][0];
   h+='<div class="cl-seg" role="tablist">'+tabs.map(x=>'<button type="button" role="tab" aria-selected="'+(x[0]===tab)+'" class="'+(x[0]===tab?'on':'')+'" data-ctab="'+x[0]+'">'+x[1]+'</button>').join('')+'</div>';
-  const foot='<div class="cl-foot"><button class="btn sm" type="button" data-cact="out">Sign out</button></div></div>';
+  const foot='</div>';
+  if(tab==='s')return h+cSettings(V)+foot;
   if(tab==='w'){const W=V.workouts||[];const cw=W.find(w=>w.id===S.cw);
     if(cw)return h+cWorkout(cw)+foot;
     h+=cWeekStrip(H,t);
@@ -1410,28 +1418,51 @@ function hms(min){const t=Math.round(min*60);const h=Math.floor(t/3600),m=Math.f
 function isWorkoutDay(d){return d&&(d.type==='Key'||d.type==='Race'||/fartlek|progress|tempo|interval|steady|repeat|threshold|alternat|block|×|\bx\s?\d|time trial/i.test(d.label||''));}
 function cRoutine(key,title,mins,open){const R=(S.cv.routines||{})[key];if(!R||!R.length)return '';const id='rt-'+key;const on=(S.crt||{})[id]!=null?(S.crt||{})[id]:open;
   return '<div class="cl-rt'+(on?' open':'')+'"><button type="button" class="cl-rth" data-crt="'+id+'" aria-expanded="'+on+'"><span><b>'+title+'</b><span class="note"> · '+R.length+(R.length===1?' exercise':' exercises')+' · ~'+mins+' min</span></span><span aria-hidden="true">'+(on?'▾':'▸')+'</span></button>'+(on?'<ol class="cl-rtl">'+R.map(x=>{const v=x.video||'';return '<li><div class="cl-exn"><b>'+esc(x.name)+'</b>'+(x.dose?'<span class="cl-rx">'+esc(x.dose)+'</span>':'')+(v&&/^https:\/\//.test(v)?'<a class="cl-vid" href="'+esc(v)+'" target="_blank" rel="noopener noreferrer">▶ Video</a>':'')+'</div>'+(x.note?'<div class="cl-cue">'+esc(x.note)+'</div>':'')+'</li>';}).join('')+'</ol>':'')+'</div>';}
-function cRunHome(V,t){const P=V.runPlan;if(!P||!P.weeks||!P.weeks.length){const odd=pD(t).getUTCDate()%2===1;return '<div class="cl-goal"><div><span class="cl-when">Run plan</span><h3>Coming soon</h3><div class="note">Your coach is building your plan. It will appear here with each day’s run, paces and race estimates.</div></div></div><h3 class="cl-h">Your routines</h3>'+cRoutine('easy','Before any run: activation',6,false)+cRoutine('workout','Before a workout or race: activation',9,false)+cRoutine('cool','After every run: cooldown',7,false)+cRoutine(odd?'hygA':'hygB','Today’s movement · '+(odd?'A':'B'),10,false).replace('class="cl-rt','class="cl-rt cl-daily');}const days=P.weeks.flatMap(w=>w.days.map(d=>Object.assign({wk:w},d)));const today=days.find(d=>d.iso===t);
+function cRunHome(V,t){let P=V.runPlan;if((!P||!P.weeks||!P.weeks.length)&&V.runna&&V.runna.weeks&&V.runna.weeks.length)P=Object.assign({src:'runna'},V.runna);if(!P||!P.weeks||!P.weeks.length){const odd=pD(t).getUTCDate()%2===1;return '<div class="cl-goal"><div><span class="cl-when">Run plan</span><h3>Coming soon</h3><div class="note">Your coach is building your plan. It will appear here with each day’s run, paces and race estimates.</div><div class="note" style="margin-top:6px">Training with Runna? <button type="button" class="cl-lnk" data-ctab="s">Connect it in Settings</button>.</div></div></div><h3 class="cl-h">Your routines</h3>'+cRoutine('easy','Before any run: activation',6,false)+cRoutine('workout','Before a workout or race: activation',9,false)+cRoutine('cool','After every run: cooldown',7,false)+cRoutine(odd?'hygA':'hygB','Today’s movement · '+(odd?'A':'B'),10,false).replace('class="cl-rt','class="cl-rt cl-daily');}const days=P.weeks.flatMap(w=>w.days.map(d=>Object.assign({wk:w},d)));const today=days.find(d=>d.iso===t);
   const wkNow=P.weeks.find(w=>t>=w.start&&t<=addD(w.start,6))||P.weeks.find(w=>w.start>t)||P.weeks[P.weeks.length-1];
   let h='';
   /* goal */
   if(P.race){const left=Math.round((pD(P.race)-pD(t))/864e5);h+='<div class="cl-goal"><div><span class="cl-when">Training for</span><h3>'+esc(P.event||'Race')+'</h3><div class="note">'+fmtD(P.race,{year:'numeric'})+(P.goalTime?' · goal '+esc(P.goalTime):'')+'</div>'+(P.goal?'<div class="cl-cue" style="margin-top:4px">'+esc(P.goal)+'</div>':'')+'</div><div class="cl-cd"><b>'+(left>13?Math.floor(left/7):Math.max(0,left))+'</b><span>'+(left>13?'weeks':'days')+' to go</span></div></div>';}
   /* today */
   h+='<h3 class="cl-h">Today · '+fmtD(t)+'</h3>';
-  if(today&&today.mi>0){const wo=isWorkoutDay(today);
-    h+='<div class="cl-blk cl-today"><header><span class="cl-l">'+(today.type==='Long'?'L':wo?'W':'E')+'</span><b>'+esc(today.label)+'</b><span class="note">'+today.mi+' mi · ~'+Math.round(today.min)+' min</span></header><div class="cl-pad" style="padding-top:8px">';
+  const ml=d=>[d.mi>0?d.mi+' mi':'',d.min>0?'~'+Math.round(d.min)+' min':''].filter(Boolean).join(' · ');
+  if(P.src==='runna')h+='<div class="note" style="margin:2px 2px 0">Synced from Runna · updated '+esc(new Date(P.updated).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))+'</div>';
+  if(today&&(today.mi>0||P.src==='runna')){const wo=isWorkoutDay(today);
+    h+='<div class="cl-blk cl-today"><header><span class="cl-l">'+(today.type==='Long'?'L':wo?'W':'E')+'</span><b>'+esc(today.label)+'</b><span class="note">'+ml(today)+'</span></header><div class="cl-pad" style="padding-top:8px">';
     h+=cRoutine(wo?'workout':'easy','Before: activation',wo?9:6,false);
-    h+='<div class="cl-runbox"><span class="cl-when">The run</span><div>'+esc(today.text)+'</div></div>';
+    h+='<div class="cl-runbox"><span class="cl-when">The run</span><div style="white-space:pre-line">'+esc(today.text||today.label)+'</div></div>';
     h+=cRoutine('cool','After: cooldown',7,false)+'</div></div>';}
   else h+='<div class="cl-blk cl-pad"><b>Rest day</b><div class="note">No run today. Do your movement routine below and recover well.</div></div>';
   const odd=pD(t).getUTCDate()%2===1;h+=cRoutine(odd?'hygA':'hygB','Daily movement · '+(odd?'A':'B'),10,false).replace('class="cl-rt','class="cl-rt cl-daily');
   /* week */
-  if(wkNow){h+='<h3 class="cl-h">Week '+wkNow.w+' · '+esc(wkNow.label||wkNow.phase||'')+' · '+wkNow.planned+' mi</h3><div class="cl-blk">'+wkNow.days.filter(d=>d.mi>0).map(d=>'<details class="cl-wd'+(d.iso===t?' today':'')+(d.iso<t?' past':'')+'"><summary><span class="cl-date"><b>'+pD(d.iso).getUTCDate()+'</b>'+esc(d.dow||'')+'</span><span class="cl-main"><b>'+esc(d.label)+'</b><span class="note">'+d.mi+' mi · ~'+Math.round(d.min)+' min</span></span><span class="cl-tag '+(isWorkoutDay(d)?'wo':d.type==='Long'?'lg':'ez')+'">'+(isWorkoutDay(d)?'Workout':d.type==='Long'?'Long':'Easy')+'</span></summary><div class="cl-cue" style="padding:0 12px 10px 66px">'+esc(d.text)+'</div></details>').join('')+'</div>';
-    const nx=P.weeks.find(w=>w.w===wkNow.w+1);if(nx)h+='<div class="note" style="margin:6px 2px 0">Next week: '+nx.planned+' mi · '+esc(nx.label||nx.phase||'')+'</div>';}
+  if(P.src==='runna'){const nx=days.filter(d=>d.iso>t&&d.iso<=addD(t,7));h+='<h3 class="cl-h">Next 7 days</h3>'+(nx.length?'<div class="cl-blk">'+nx.map(d=>'<details class="cl-wd"><summary><span class="cl-date"><b>'+pD(d.iso).getUTCDate()+'</b>'+esc(d.dow||'')+'</span><span class="cl-main"><b>'+esc(d.label)+'</b><span class="note">'+ml(d)+'</span></span><span class="cl-tag '+(isWorkoutDay(d)?'wo':d.type==='Long'?'lg':'ez')+'">'+(isWorkoutDay(d)?'Workout':d.type==='Long'?'Long':'Easy')+'</span></summary><div class="cl-cue" style="padding:0 12px 10px 66px;white-space:pre-line">'+esc(d.text||'')+'</div></details>').join('')+'</div>':'<div class="note">No runs in Runna for the next week.</div>');}
+  else if(wkNow){h+='<h3 class="cl-h">'+(P.src==='runna'?'This week':'Week '+wkNow.w+' · '+esc(wkNow.label||wkNow.phase||''))+(wkNow.planned>0?' · '+wkNow.planned+' mi':'')+'</h3><div class="cl-blk">'+wkNow.days.filter(d=>d.mi>0||P.src==='runna').map(d=>'<details class="cl-wd'+(d.iso===t?' today':'')+(d.iso<t?' past':'')+'"><summary><span class="cl-date"><b>'+pD(d.iso).getUTCDate()+'</b>'+esc(d.dow||'')+'</span><span class="cl-main"><b>'+esc(d.label)+'</b><span class="note">'+ml(d)+'</span></span><span class="cl-tag '+(isWorkoutDay(d)?'wo':d.type==='Long'?'lg':'ez')+'">'+(isWorkoutDay(d)?'Workout':d.type==='Long'?'Long':'Easy')+'</span></summary><div class="cl-cue" style="padding:0 12px 10px 66px">'+esc(d.text)+'</div></details>').join('')+'</div>';
+    const nx=P.weeks.find(w=>w.w===wkNow.w+1);if(nx&&P.src!=='runna')h+='<div class="note" style="margin:6px 2px 0">Next week: '+nx.planned+' mi · '+esc(nx.label||nx.phase||'')+'</div>';}
   /* paces + estimates */
   const pz=P.paces||{};if(pz.easy||P.eventPace){const ev=P.eventPace,evm=EVMI[P.event]||13.1094;
     h+='<h3 class="cl-h">Your training paces</h3><div class="cl-blk"><div class="cl-pace">'+[['Easy','Conversational, most of your running',pz.easy],['Steady','Marathon effort',pz.M],['Tempo','Half-marathon effort',pz.HM],['Threshold+','10K effort',pz['10K']],['Intervals','5K effort',pz['5K']]].filter(x=>x[2]).map(x=>'<div><span><b>'+x[0]+'</b><span class="note">'+x[1]+'</span></span><b class="cl-pv">'+pc(x[2])+'<small>/mi</small></b></div>').join('')+'</div></div>';
     if(ev){h+='<h3 class="cl-h">Race estimates</h3><div class="cl-kpis cl-kpis4">'+RACES.map(([n,mi])=>{const tm=ev*evm*Math.pow(mi/evm,1.06);return '<div><span>'+n+'</span><b>'+hms(tm)+'</b><span>'+pc(tm/mi)+'/mi</span></div>';}).join('')+'</div><div class="note" style="margin:6px 2px 0">Estimates from your current fitness. They’ll sharpen as you log runs and races.</div>';}}
   return h;}
+
+/* client: settings */
+function cSettings(V){const R=V.runna;const ago=R&&R.updated?new Date(R.updated).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';
+  let h='<button class="cl-back" type="button" data-ctab="">‹ Back</button><h2 style="margin:0 0 12px">Settings</h2>';
+  h+='<h3 class="cl-h">Account</h3><div class="cl-blk"><div class="cl-set-r"><span>Name</span><b>'+esc(V.name||'')+'</b></div><div class="cl-set-r"><span>Email</span><b>'+esc(S.cemail||'')+'</b></div><div class="cl-set-r"><span>Password</span><button class="btn sm" type="button" data-cact="pwReset">Email me a reset link</button></div><div class="cl-set-r"><span>Signed in on this device</span><button class="btn sm" type="button" data-cact="out">Sign out</button></div></div>';
+  h+='<h3 class="cl-h">Connected apps</h3><div class="cl-blk cl-pad"><div class="row" style="justify-content:space-between;align-items:center"><b>Runna</b>'+(R?'<span class="cl-tag ok">Connected</span>':'<span class="cl-tag ez">Not connected</span>')+'</div>';
+  if(R)h+='<div class="note" style="margin-top:4px">'+R.count+' runs imported · last updated '+esc(ago)+'. Your Run tab follows your Runna plan and updates every few hours.</div><div class="row" style="margin-top:10px;gap:8px"><button class="btn sm" type="button" data-cact="rnRefresh">Update now</button><button class="btn sm" type="button" data-cact="rnOff">Disconnect</button></div><details style="margin-top:10px"><summary class="note" style="cursor:pointer">Use a different Runna link</summary>';
+  h+='<ol class="cl-steps"><li>Open Runna and tap your profile (top left).</li><li>Tap <b>Connected Apps &amp; Devices</b>, then <b>Calendars</b>.</li><li>Choose <b>Other</b> (iCalendar) and copy the link.</li><li>Paste it below and tap <b>Connect</b>.</li></ol><div class="row" style="gap:8px;margin-top:8px"><input id="rnUrl" type="url" inputmode="url" autocomplete="off" placeholder="webcal://… or https://…" aria-label="Runna calendar link" style="flex:1;min-width:0"><button class="btn pri" type="button" data-cact="rnConnect">Connect</button></div>'+(S.rnMsg?'<div class="note" role="status" style="margin-top:6px">'+esc(S.rnMsg)+'</div>':'');
+  if(R)h+='</details>';
+  h+='<div class="cl-set-sub"><div class="row" style="justify-content:space-between"><b>Strava, Garmin and other watches</b><span class="cl-tag ez">Coming soon</span></div><div class="note">Automatic run uploads are on the way.</div></div></div>';
+  h+='<h3 class="cl-h">Training</h3><div class="cl-blk"><div class="cl-set-r"><span>Weight units</span><b>'+esc(V.unit||'lb')+'</b></div><div class="cl-set-r"><span>Daily check-ins</span><b>'+(V.checkins?'On':'Off')+'</b></div><div class="cl-set-r"><span>Run plan</span><b>'+(V.runPlan&&V.runPlan.weeks&&V.runPlan.weeks.length?'From your coach':R?'From Runna':'Not set')+'</b></div><div class="note" style="padding:0 12px 10px">Your coach sets these. Ask them if something should change.</div></div>';
+  h+='<h3 class="cl-h">App</h3><div class="cl-blk"><div class="cl-set-r"><span>Version</span><b>'+esc(APP_VER)+'</b></div><div class="cl-set-r"><span>Updates</span><button class="btn sm" type="button" data-cact="appUpdate">Check for updates</button></div><div class="note" style="padding:0 12px 10px">To use this like an app: in Safari tap Share → <b>Add to Home Screen</b>. On Android, open the browser menu → <b>Install app</b>.</div></div>';
+  h+='<h3 class="cl-h">Privacy</h3><div class="cl-blk cl-pad note">Your training data is visible only to you and your coach. Disconnecting Runna removes the imported plan from this app; it doesn’t change anything in Runna.</div>';
+  return h;}
+async function cRunna(action,url){S.rnBusy=true;S.rnMsg=action==='connect'?'Connecting to Runna…':action==='disconnect'?'Disconnecting…':'Updating…';render();
+  try{const {data,error}=await sb.functions.invoke('runna-sync',{body:{action,url,tz:new Date().getTimezoneOffset()}});
+    let msg=data&&data.error;if(error&&!msg){try{const j=await error.context.json();msg=j.error;}catch(e){msg=error.message;}}
+    if(msg){S.rnMsg=msg;toast(msg);}else{S.rnMsg='';toast(action==='disconnect'?'Runna disconnected':'Runna plan updated: '+data.count+' runs');}
+  }catch(e){S.rnMsg='Something went wrong. Try again.';}
+  S.rnBusy=false;await cLoad();}
 
 function cProgress(H,t){const past=H.filter(x=>x.date<=t);const u=(S.cv.unit||S.set.unit||'lb');
   const m0=t.slice(0,8)+'01';const mon=past.filter(x=>x.date>=m0);const monDone=mon.filter(x=>cState(x)==='done').length;
@@ -1469,20 +1500,26 @@ function cWorkout(w){const ex=w.blocks.flatMap(b=>b.ex);const dn=ex.filter(e=>e.
   return h+'<div class="note" style="margin:8px 0 20px;text-align:center">Everything saves automatically and goes straight to your coach.</div>';}
 function cFind(k){const [wid,eid]=k.split('|');const w=(S.cv.workouts||[]).find(x=>x.id===wid);if(!w)return {};for(const b of w.blocks)for(const e of b.ex)if(e.id===eid)return {w,b,e};return {};}
 const cT={};function cSave(k){clearTimeout(cT[k]);cT[k]=setTimeout(async()=>{const {w,e}=cFind(k);if(!e)return;const {error}=await sb.rpc('log_exercise',{p_workout:w.id,p_ex:e.id,p_sets:e.sets||[],p_done:!!e.done,p_note:e.note||''});delete cT[k];toast(error?'Not saved: '+error.message:'Saved');},700);}
-async function cLoad(){const {data,error}=await sb.rpc('my_view');if(error){toast('Couldn’t load: '+error.message);return;}S.cv=data;render();}
+async function cLoad(){const {data,error}=await sb.rpc('my_view');if(error){toast('Couldn’t load: '+error.message);return;}S.cv=data;render();
+  if(data&&data.runna&&data.runna.updated&&!S.rnAuto&&Date.now()-Date.parse(data.runna.updated)>3*3600e3){S.rnAuto=1;try{const r=await sb.functions.invoke('runna-sync',{body:{action:'refresh',tz:new Date().getTimezoneOffset()}});if(r&&r.data&&r.data.ok){const v=await sb.rpc('my_view');if(!v.error){S.cv=v.data;render();}}}catch(e){}}}
 function clientEvents(){cDragInit();
   document.addEventListener('click',async e=>{if(!S.cv)return;const b=e.target.closest('button,[data-cw]');if(!b)return;const d=b.dataset;
     if(S.cDragged&&Date.now()-S.cDragged<500)return;
     if(d.cwo){S.cwo=(S.cwo||0)+(+d.cwo);render();return;}
     if(d.cmv){const v=($('#cMvD')||{}).value;if(v)cMove(d.cmv,v);return;}
     if(d.cw!=null){S.cw=d.cw||null;render();scrollTo(0,0);return;}
-    if(d.ctab){S.ctab=d.ctab;S.cw=null;render();return;}
+    if(d.ctab!=null){S.ctab=d.ctab||null;S.cw=null;render();scrollTo(0,0);return;}
     if(d.crt){S.crt=S.crt||{};const cur=S.crt[d.crt];S.crt[d.crt]=!(cur!=null?cur:false);render();return;}
     if(d.cnt){S.cnOpen=S.cnOpen||{};S.cnOpen[d.cnt]=1;render();const i=document.querySelector('[data-cnote="'+d.cnt+'"]');if(i)i.focus();return;}
     if(d.cmo){const mo=S.cmo||todayISO().slice(0,7);const dt=new Date(Date.UTC(+mo.slice(0,4),+mo.slice(5,7)-1+(+d.cmo),1));S.cmo=dt.toISOString().slice(0,7);render();return;}
     if(d.cci){const [k,v]=d.cci.split('|');S.cci[k]=+v;render();return;}
     if(d.cact==='ci'){const c=S.cci;if(!c.sleep||!c.sore||!c.energy||!c.mood){toast('Pick a number for all four');return;}const {error}=await sb.rpc('check_in',{p_date:todayISO(),p_sleep:c.sleep,p_sore:c.sore,p_energy:c.energy,p_mood:c.mood,p_note:($('#cciNote')||{}).value||''});toast(error?'Not saved: '+error.message:'Check-in saved. Thanks!');if(!error){S.cci=null;cLoad();}return;}
-    if(d.cact==='out'){await sb.auth.signOut();location.href=location.pathname;}});
+    if(d.cact==='out'){await sb.auth.signOut();location.href=location.pathname;}
+    if(d.cact==='rnConnect'){const v=($('#rnUrl')||{}).value||'';if(!v.trim()){toast('Paste your Runna calendar link first');return;}if(!S.rnBusy)cRunna('connect',v.trim());}
+    if(d.cact==='rnRefresh'){if(!S.rnBusy)cRunna('refresh');}
+    if(d.cact==='rnOff'){if(b.dataset.armed){cRunna('disconnect');}else{b.dataset.armed='1';b.textContent='Tap again to disconnect';}}
+    if(d.cact==='pwReset'){const {error}=await sb.auth.resetPasswordForEmail(S.cemail,{redirectTo:location.origin+location.pathname});toast(error?'Couldn’t send: '+error.message:'Reset link sent to '+S.cemail);}
+    if(d.cact==='appUpdate'){try{const r=await navigator.serviceWorker.getRegistration();if(r)await r.update();}catch(e){}location.reload();}});
   document.addEventListener('change',e=>{if(!S.cv)return;const t=e.target,d=t.dataset;
     if(d.cdone){const {e:x}=cFind(d.cdone);if(x){x.done=t.checked;cSave(d.cdone);render();}}
     if(d.cs){const p=d.cs.split('|');const k=p[0]+'|'+p[1];const {e:x}=cFind(k);if(!x)return;x.sets=x.sets||[];const i=+p[2];while(x.sets.length<=i)x.sets.push({w:'',r:'',t:'',note:''});x.sets[i][p[3]]=t.value.trim();if(x.kind==='lift'&&x.sets.some(s=>s.r))x.done=x.done||false;cSave(k);}
