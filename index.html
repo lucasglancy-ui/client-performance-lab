@@ -397,7 +397,8 @@ function parseHawkin(text){
 }
 
 /* ---------- views ---------- */
-function roster(){return Object.values(S.clients).sort((a,b)=>(a.group||'').localeCompare(b.group||'')||a.name.localeCompare(b.name));}
+function cleanClient(c){if(!c||typeof c!=='object')return;if(!Array.isArray(c.workouts))c.workouts=c.workouts?[]:c.workouts;(c.workouts||[]).forEach((w,i,a)=>{if(!w)return;if(!Array.isArray(w.blocks))w.blocks=[];w.blocks=w.blocks.filter(b=>b&&typeof b==='object');w.blocks.forEach(b=>{if(!Array.isArray(b.ex))b.ex=[];b.ex=b.ex.filter(e=>e&&typeof e==='object');});});if(c.workouts)c.workouts=c.workouts.filter(w=>w&&typeof w==='object');if(c.sessions)c.sessions=(Array.isArray(c.sessions)?c.sessions:[]).filter(x=>x&&typeof x==='object');}
+function roster(){Object.values(S.clients).forEach(cleanClient);return Object.values(S.clients).sort((a,b)=>(a.group||'').localeCompare(b.group||'')||a.name.localeCompare(b.name));}
 function viewRoster(){
   const cs=roster();const f=S.rosterF||'';
   const list=cs.filter(c=>!f||c.type===f||c.group===f);
@@ -1191,7 +1192,8 @@ function render(){
   const cs=Object.values(S.clients);const fl=cs.filter(c=>flags(c).some(f=>f[0]!=='g')).length;
   $('#counts').innerHTML=[['Clients',cs.length],['Teens',cs.filter(c=>c.type==='teen').length],['Adults',cs.filter(c=>c.type!=='teen').length],['Flagged',fl]].map(x=>'<div><b>'+x[1]+'</b><span>'+x[0]+'</span></div>').join('');
   const ae=document.activeElement;let keep=null;if(ae&&$('#view').contains(ae)&&/INPUT|TEXTAREA/.test(ae.tagName)){const at=['data-ws','data-wf','data-wb','data-wt','data-rl','data-pf','data-pp','data-pd','data-tm','data-eb','data-ee','data-ef','data-bk','id'].find(a=>ae.getAttribute(a));if(at)keep={at,v:ae.getAttribute(at),val:ae.value,ss:ae.selectionStart,se:ae.selectionEnd};}
-  $('#view').innerHTML=subnav(S.view)+VIEWS[S.view]();rpbShow(S.view==='runplans');
+  let vh;try{vh=VIEWS[S.view]();}catch(err){console.error(err);vh='<div class="card"><h3>Something on this page couldn’t load</h3><div class="note">'+esc(String(err&&err.message||err))+'</div><div class="note">The rest of the app still works. Tell Claude what you were doing so it can be fixed.</div></div>';}
+  $('#view').innerHTML=subnav(S.view)+vh;rpbShow(S.view==='runplans');
   if(keep){const el=document.querySelector('#view ['+keep.at+'="'+CSS.escape(keep.v)+'"]');if(el){if(el.value!==keep.val&&el.type!=='checkbox')el.value=keep.val;el.focus({preventScroll:true});try{if(keep.ss!=null)el.setSelectionRange(keep.ss,keep.se);}catch(x){}}}
   drawCharts();
 }
