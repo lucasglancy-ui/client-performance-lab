@@ -202,6 +202,22 @@ body.cl-dragging{user-select:none;-webkit-user-select:none}body.cl-dragging .cl-
 .cl-set-sub{border-top:1px solid var(--line);margin:12px -14px -12px;padding:12px 14px}
 .cl-steps{margin:10px 0 0;padding-left:20px;font-size:14px;line-height:1.5}.cl-tag.ok{background:var(--ok);color:#fff}
 .cl-lnk{border:0;background:none;padding:0;color:var(--blue);font:inherit;font-weight:600;cursor:pointer;text-decoration:underline}
+
+.cd .chip{display:flex;flex-direction:column;gap:0;white-space:normal;padding:3px 6px 3px 18px;position:relative;border-left:3px solid transparent;line-height:1.25;text-decoration:none;color:var(--ink)}
+.cd .chip .cs{position:absolute;left:5px;top:3px;font-style:normal;font-size:11px;font-weight:700}
+.cd .chip .cl1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}.cd .chip .cm{font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cd .chip .cn{font-weight:600;color:var(--ink)}
+.chip.s-done{background:light-dark(#e3f6eb,#16301f);border-left-color:#1f9d55}.chip.s-done .cs{color:#1f9d55}
+.chip.s-part{background:light-dark(#fff1e3,#33220f);border-left-color:var(--orange)}.chip.s-part .cs{color:var(--orange)}
+.chip.s-miss{background:light-dark(#fdecec,#3a1717);border-left-color:#d33}.chip.s-miss .cs{color:#d33}
+.chip.s-plan{background:var(--panel);border-left-color:var(--line)}.chip.s-plan .cs{color:var(--mut)}
+.cal-leg{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:10px}.cal-leg .lg{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}.lg.s-done{background:#1f9d55}.lg.s-part{background:var(--orange)}.lg.s-miss{background:#d33}.lg.s-plan{background:var(--line)}
+.dd-card{border:1px solid var(--line);border-left:4px solid var(--line);border-radius:10px;margin-bottom:10px;overflow:hidden}.dd-card.s-done{border-left-color:#1f9d55}.dd-card.s-part{border-left-color:var(--orange)}.dd-card.s-miss{border-left-color:#d33}
+.dd-h{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;padding:10px 12px}
+.dd-pill{font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;white-space:nowrap}.dd-pill.s-done{background:#1f9d55;color:#fff}.dd-pill.s-part{background:var(--orange);color:#fff}.dd-pill.s-miss{background:#d33;color:#fff}.dd-pill.s-plan{background:var(--panel);color:var(--mut)}
+.dd-notes{background:light-dark(#fff8e6,#2e2610);border-top:1px solid var(--line);padding:8px 12px;display:grid;gap:6px;font-size:14px}
+.dd-ex{border-top:1px solid var(--line)}.dd-row{display:grid;grid-template-columns:20px minmax(0,1.2fr) minmax(0,1fr);gap:8px;padding:6px 12px;border-top:1px solid var(--line);font-size:14px;align-items:baseline}.dd-row:first-child{border-top:0}
+.dd-i{font-weight:700;color:var(--mut)}.dd-i.done{color:#1f9d55}.dd-i.part{color:var(--orange)}.dd-s{font-variant-numeric:tabular-nums}
+@media (max-width:700px){.cd .chip{padding-left:14px}.cd .chip .cm{display:none}.dd-row{grid-template-columns:18px 1fr}.dd-s{grid-column:2}}
 </style>
 </head>
 <body>
@@ -562,11 +578,14 @@ function viewBuild(){
   for(let ws=start;ws<=last;ws=addD(ws,7)){for(let i=0;i<7;i++){const d=addD(ws,i);const items=calItems(tg,d,isG);
     h+='<div class="cd'+(d.slice(0,7)!==m?' out':'')+(d===today?' today':'')+(S.bDay===d?' sel':'')+'" data-bday="'+d+'" role="button" tabindex="0" aria-label="'+fmtD(d)+'"><span class="dn">'+pD(d).getUTCDate()+'</span>'+items.map(calChip).join('')+'</div>';}
     h+='<div class="cwk"><button class="btn sm" type="button" data-copywk="'+ws+'" title="Copy this week’s workouts to the next week">Repeat week →</button></div>';}
-  h+='</div></div>';
+  h+='</div><div class="cal-leg note"><span><i class="lg s-done"></i>Done</span><span><i class="lg s-part"></i>Started</span><span><i class="lg s-miss"></i>Missed</span><span><i class="lg s-plan"></i>Planned</span><span>💬 client notes</span><span>↪ moved by client</span><span>Hover a workout for a summary · click a day for full details</span></div></div>';
   if(S.bDay)h+=dayPanel(tg,S.bDay,isG);
   return h;
 }
-function calItems(tg,d,isG){if(!isG){const c=tg[0];return (c.workouts||[]).filter(w=>w.date===d).map(w=>({label:w.title||'Workout',done:wLogged(w),cid:c.id,wid:w.id})).concat(c.runPlan?c.runPlan.weeks.flatMap(x=>x.days).filter(x=>x.iso===d).map(x=>({label:'Run '+x.mi+' mi',done:!!runSess(c,x.iso)})):[]);}
+function wStatus(w,st){st=st||wStats(w);if(st.plan&&st.done>=Math.ceil(st.plan*.75))return 'done';if(st.done>0||wLogged(w))return 'part';return w.date<todayISO()?'miss':'plan';}
+function wNotes(w){const out=[];(w.blocks||[]).forEach(b=>(b.ex||[]).forEach(e=>{if(e.note&&String(e.note).trim())out.push({ex:e.name,text:String(e.note).trim()});(e.sets||[]).forEach((x,i)=>{if(x&&x.note&&String(x.note).trim())out.push({ex:e.name+' · set '+(i+1),text:String(x.note).trim()});});}));return out;}
+function calItems(tg,d,isG){if(!isG){const c=tg[0];return (c.workouts||[]).filter(w=>w.date===d).map(w=>{const st=wStats(w);const ns=wNotes(w);return {label:w.title||'Workout',st:wStatus(w,st),meta:st.plan?st.done+'/'+st.plan+' sets':'',notes:ns.length,tip:(w.title||'Workout')+' · '+(st.plan?st.done+' of '+st.plan+' sets logged':'')+(w.moved&&w.moved.by==='client'?' · moved by client from '+fmtD(w.moved.from):'')+(ns.length?'\n'+ns.slice(0,3).map(n=>'“'+n.text+'” ('+n.ex+')').join('\n'):''),moved:!!(w.moved&&w.moved.by==='client'),done:wLogged(w),cid:c.id,wid:w.id};})
+    .concat(c.runPlan&&c.runPlan.weeks?c.runPlan.weeks.flatMap(x=>x.days).filter(x=>x.iso===d&&(x.mi>0||x.label)).map(x=>{const se=runSess(c,x.iso);const act=se&&se.km?Math.round(se.km*0.621371*10)/10:null;return {label:'Run '+(x.mi>0?x.mi+' mi':(x.label||'')),st:se?'done':(d<todayISO()?'miss':'plan'),meta:act!=null?act+' mi done':'',notes:se&&se.note?1:0,tip:(x.label||'Run')+(x.mi?' · '+x.mi+' mi planned':'')+(se?' · logged'+(act!=null?' '+act+' mi':'')+(se.min?' in '+se.min+' min':''):'')+(se&&se.note?'\n“'+se.note+'”':''),done:!!se};}):[]);}
   const by={};tg.forEach(c=>(c.workouts||[]).filter(w=>w.date===d).forEach(w=>{const k=w.title||'Workout';by[k]=by[k]||{n:0,dn:0};by[k].n++;if(wLogged(w))by[k].dn++;}));return Object.entries(by).map(([k,v])=>({label:k+' ('+v.n+'/'+tg.length+')',done:v.dn===v.n,gtitle:k,date:d}));}
 function dayPanel(tg,d,isG){
   const lib=[];Object.values(S.clients).forEach(x=>(x.workouts||[]).forEach(y=>lib.push([x,y])));lib.sort((a,b)=>a[1].date<b[1].date?1:-1);const seen=new Set();const uniq=lib.filter(([x,y])=>{const k=(y.title||'')+'|'+y.date;if(seen.has(k))return false;seen.add(k);return true;});
@@ -574,6 +593,7 @@ function dayPanel(tg,d,isG){
   const rows=[];tg.forEach(c=>(c.workouts||[]).filter(w=>w.date===d).forEach(w=>rows.push([c,w])));
   if(rows.length)h+='<div class="scroll"><table><tbody>'+rows.map(([c,w])=>{const st=wStats(w);return '<tr>'+(isG?'<td><b>'+esc(c.name)+'</b></td>':'')+'<td>'+esc(w.title||'Workout')+'</td><td class="n">'+(st.done?st.done+'/'+st.plan+' sets':'<span class="note">'+st.plan+' sets planned</span>')+'</td><td class="n" style="white-space:nowrap"><a class="btn sm" style="text-decoration:none" href="#workout" data-open="'+esc(c.id)+'" data-wopen="'+esc(w.id)+'">Open</a> <a class="btn sm" style="text-decoration:none" href="#workout" data-open="'+esc(c.id)+'" data-wopen="'+esc(w.id)+'" data-wedit="1">Edit</a> '+(!isG?'<select data-copyto="'+esc(c.id)+'|'+esc(w.id)+'" style="width:auto" aria-label="Copy to"><option value="">Copy to…</option>'+S.set.groups.map(g=>'<option value="g:'+esc(g)+'">'+esc(g)+' (same date)</option>').join('')+roster().filter(x=>x.id!==c.id).map(x=>'<option value="c:'+esc(x.id)+'">'+esc(x.name)+'</option>').join('')+'</select> ':'')+'<input type="date" class="mvd" data-wmove="'+esc(c.id)+'|'+esc(w.id)+'" value="'+esc(w.date)+'" aria-label="Move '+esc(w.title||'workout')+' to another date" title="Move to another date" style="width:auto"> <button class="btn sm" type="button" data-wdel="'+esc(c.id)+'|'+esc(w.id)+'">Delete</button></td></tr>';}).join('')+'</tbody></table></div>';
   else h+='<div class="note">No workouts on this day'+(isG?' for this group':'')+'.</div>';
+  h+=dayDetail(tg,d,isG);
   h+='<div class="row" style="margin-top:10px;gap:6px"><span class="note">Shift every unlogged workout from this day on'+(isG&&tg.length>1?' for all '+tg.length+' clients':'')+':</span><input id="shiftN" type="number" min="1" value="1" style="width:64px" aria-label="Number of days"><span class="note">day(s)</span><button class="btn sm" type="button" data-shift="-1">← Earlier</button><button class="btn sm" type="button" data-shift="1">Later →</button></div>';
   h+='<div class="form" style="margin-top:12px"><label class="f">Start from<select id="bFrom"><option value="">Blank workout</option>'+(progList().some(p=>p.kind!=='run')?'<optgroup label="Program library">'+progList().filter(p=>p.kind!=='run').flatMap(p=>p.days.map((dy,di)=>'<option value="L:'+esc(p.id)+':'+di+'">'+esc(p.name)+(p.days.length>1?' · '+esc(dy.name):'')+'</option>')).join('')+'</optgroup><optgroup label="Past workouts">':'<optgroup label="Past workouts">')+uniq.slice(0,60).map(([x,y])=>'<option value="'+esc(x.id+'|'+y.id)+'">'+esc(y.title||'Workout')+' · '+esc(x.name)+' · '+fmtD(y.date)+'</option>').join('')+'</optgroup></select></label><label class="f">Title<input id="bTitle" placeholder="Uses the source title if blank"></label></div><button class="btn pri" style="margin-top:10px" type="button" data-act="bAdd">Add to '+(isG&&tg.length>1?'all '+tg.length+' clients':esc(tg[0].name))+'</button></div>';
   return h;
@@ -581,10 +601,25 @@ function dayPanel(tg,d,isG){
 function cloneTo(c,src,date,title){const w=src?cloneW(src,date):{id:'w'+uid(),date,title:'Workout',blocks:[{id:uid(),name:'Block A',rx:'',ex:[blankEx('New exercise')]}],session:null};if(title)w.title=title;c.workouts=c.workouts||[];c.workouts.push(w);return w;}
 
 /* ---------- Faster calendar + program editing ---------- */
-function calChip(x){const cls='chip'+(x.done?' done':'');
-  if(x.cid&&x.wid)return '<a class="'+cls+' dchip" draggable="true" href="#workout" data-open="'+esc(x.cid)+'" data-wopen="'+esc(x.wid)+'" data-wedit="1" data-drag="'+esc('c|'+x.cid+'|'+x.wid)+'" title="Click to edit · drag to move · hold Option/Alt while dropping to copy">'+esc(x.label)+'</a>';
-  if(x.gtitle!=null)return '<span class="'+cls+' dchip" draggable="true" data-drag="'+esc('g|'+x.date+'|'+x.gtitle)+'" title="Drag to move for the whole group · hold Option/Alt to copy">'+esc(x.label)+'</span>';
-  return '<span class="'+cls+'">'+esc(x.label)+'</span>';}
+const ST_ICON={done:'✓',part:'●',miss:'✕',plan:'○'};
+function calChip(x){const st=x.st||(x.done?'done':'');const cls='chip'+(st?' s-'+st:(x.done?' done':''));
+  const inner=(st?'<i class="cs" aria-hidden="true">'+ST_ICON[st]+'</i>':'')+'<span class="cl1">'+esc(x.label)+'</span>'+((x.meta||x.notes||x.moved)?'<span class="cm">'+(x.meta?esc(x.meta):'')+(x.notes?' <b class="cn" title="Client notes">💬'+x.notes+'</b>':'')+(x.moved?' <b class="cn" title="Moved by client">↪</b>':'')+'</span>':'');
+  const tip=x.tip?esc(x.tip)+'\n':'';
+  if(x.cid&&x.wid)return '<a class="'+cls+' dchip" draggable="true" href="#workout" data-open="'+esc(x.cid)+'" data-wopen="'+esc(x.wid)+'" data-wedit="1" data-drag="'+esc('c|'+x.cid+'|'+x.wid)+'" title="'+tip+'Click to open · drag to move · hold Option/Alt while dropping to copy">'+inner+'</a>';
+  if(x.gtitle!=null)return '<span class="'+cls+' dchip" draggable="true" data-drag="'+esc('g|'+x.date+'|'+x.gtitle)+'" title="Drag to move for the whole group · hold Option/Alt to copy">'+inner+'</span>';
+  return '<span class="'+cls+'"'+(tip?' title="'+tip.trim()+'"':'')+'>'+inner+'</span>';}
+function fmtSet(e,x){if(e.kind==='lift')return (x.w?x.w:'')+(x.w&&x.r?'×':'')+(x.r?x.r:'')||'';return x.t||x.r||'';}
+function dayDetail(tg,d,isG){let h='';const today=todayISO();
+  tg.forEach(c=>{(c.workouts||[]).filter(w=>w.date===d).forEach(w=>{const st=wStats(w);const s=wStatus(w,st);const ns=wNotes(w);
+    h+='<div class="dd-card s-'+s+'"><div class="dd-h"><div><b>'+(isG?esc(c.name)+' · ':'')+esc(w.title||'Workout')+'</b><div class="note">'+({done:'Completed',part:'Partly logged',miss:'Not logged',plan:'Planned'}[s])+(st.plan?' · '+st.done+' of '+st.plan+' sets':'')+(st.ton?' · '+Math.round(st.ton).toLocaleString()+' '+esc(S.set.unit||'lb')+' volume':'')+(w.moved&&w.moved.by==='client'?' · moved by client from '+fmtD(w.moved.from):'')+'</div></div><span class="dd-pill s-'+s+'">'+ST_ICON[s]+' '+({done:'Done',part:'Started',miss:'Missed',plan:'Planned'}[s])+'</span></div>';
+    if(ns.length)h+='<div class="dd-notes">'+ns.map(n=>'<div><span class="note">'+esc(n.ex)+'</span><div>“'+esc(n.text)+'”</div></div>').join('')+'</div>';
+    h+='<div class="dd-ex">'+(w.blocks||[]).map((b,bi)=>(b.ex||[]).map((e,ei)=>{const dn=exDone(e,b),pl=exPlan(e,b);const sets=(e.sets||[]).filter(x=>x.w||x.r||x.t);const es=e.done||(pl&&dn>=pl)?'done':dn?'part':'';
+      return '<div class="dd-row"><span class="dd-i '+es+'">'+(es==='done'?'✓':es==='part'?'●':'·')+'</span><span class="dd-n"><span class="note">'+String.fromCharCode(65+bi%26)+(b.ex.length>1?ei+1:'')+'</span> '+esc(e.name||'Exercise')+(e.rx?' <span class="note">'+esc(e.rx)+'</span>':'')+'</span><span class="dd-s">'+(sets.length?sets.map(x=>esc(fmtSet(e,x))).filter(Boolean).join(' · '):(e.done?'Done':'<span class="note">—</span>'))+'</span></div>';}).join('')).join('')+'</div></div>';});
+    const rd=c.runPlan&&c.runPlan.weeks?c.runPlan.weeks.flatMap(x=>x.days).find(x=>x.iso===d&&(x.mi>0||x.label)):null;
+    if(rd){const se=runSess(c,d);const act=se&&se.km?Math.round(se.km*0.621371*10)/10:null;const s=se?'done':(d<today?'miss':'plan');
+      h+='<div class="dd-card s-'+s+'"><div class="dd-h"><div><b>'+(isG?esc(c.name)+' · ':'')+'Run · '+esc(rd.label||'')+'</b><div class="note">Planned '+(rd.mi?rd.mi+' mi':'')+(rd.min?' · ~'+Math.round(rd.min)+' min':'')+(se?' · Logged '+(act!=null?act+' mi':'')+(se.min?' in '+se.min+' min':'')+(se.rpe?' · RPE '+se.rpe:''):'')+'</div></div><span class="dd-pill s-'+s+'">'+ST_ICON[s]+' '+({done:'Done',miss:'Missed',plan:'Planned'}[s])+'</span></div>'+(se&&se.note?'<div class="dd-notes"><div><span class="note">Run note</span><div>“'+esc(se.note)+'”</div></div></div>':'')+(rd.text?'<div class="note" style="padding:0 12px 10px">'+esc(rd.text)+'</div>':'')+'</div>';}
+    (c.sessions||[]).filter(se=>se.date===d&&se.well).forEach(se=>{const w=se.well;h+='<div class="dd-card"><div class="dd-h"><div><b>'+(isG?esc(c.name)+' · ':'')+'Check-in</b><div class="note">Sleep '+(w.sleep||'—')+' · Soreness '+(w.sore||'—')+' · Energy '+(w.energy||'—')+' · Mood '+(w.mood||'—')+' (1–5)</div></div></div>'+(w.note?'<div class="dd-notes"><div><span class="note">Check-in note</span><div>“'+esc(w.note)+'”</div></div></div>':'')+'</div>';});});
+  return h?'<h3 style="margin:14px 0 8px;font-size:18px">Session details</h3>'+h:'';}
 function moveWorkouts(spec,to,copy){const tg=buildTargets();const [kind,a,b]=spec.split('|');let n=0;const touched=new Set();
   if(kind==='c'){const c=S.clients[a];const w=c&&(c.workouts||[]).find(x=>x.id===b);if(!w||w.date===to)return 0;if(copy)cloneTo(c,w,to);else w.date=to;touched.add(c);n=1;}
   else tg.forEach(c=>(c.workouts||[]).filter(w=>w.date===a&&(w.title||'Workout')===b).forEach(w=>{if(a===to)return;if(copy)cloneTo(c,w,to);else w.date=to;touched.add(c);n++;}));
