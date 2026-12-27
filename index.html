@@ -358,7 +358,7 @@ i.r.ran{background:var(--blue);border-radius:2px}i.r.rmiss{box-shadow:inset 0 0 
 .r8-rh{display:flex;gap:10px;align-items:center;width:100%;border:0;background:none;padding:10px 12px;text-align:left;font:inherit;color:inherit;cursor:pointer}
 .r8-rh .cl-main{display:flex;flex-direction:column;flex:1;min-width:0}.r8-pl{color:var(--blue)}
 .r8-chev{font-size:12px;color:var(--mut);white-space:nowrap}
-.r8-rb{padding:0 12px 12px}
+.r8-rb{padding:0 12px 12px}.r8-desc{margin-top:8px}.r8-rl{display:inline-block;margin-top:8px}
 .r8-bars{width:100%;height:120px;display:block;margin-top:6px}.r8-bars rect.f{fill:var(--blue)}.r8-bars rect.s{fill:light-dark(#9bb6f5,#3a5592)}.r8-bars .avg{stroke:var(--orange);stroke-width:1.5;stroke-dasharray:5 3}
 .r8-lt{width:100%;font-size:13px;margin-top:8px;border-collapse:collapse}.r8-lt th{font-weight:600;color:var(--mut);text-align:left;font-size:11.5px}.r8-lt td,.r8-lt th{padding:4px 4px;border-top:1px solid var(--line)}.r8-lt b.f{color:var(--blue)}
 .r8-more{display:block;width:100%;padding:10px;text-align:center;border-top:1px solid var(--line)}
@@ -1716,7 +1716,7 @@ function cWorkout(w0){const w=Object.assign({},w0,{blocks:(w0.blocks||[]).filter
 function cFind(k){const [wid,eid]=k.split('|');const w=(S.cv.workouts||[]).find(x=>x.id===wid);if(!w)return {};for(const b of w.blocks)for(const e of b.ex)if(e.id===eid)return {w,b,e};return {};}
 const cT={};function cSave(k){clearTimeout(cT[k]);cT[k]=setTimeout(async()=>{const {w,e}=cFind(k);if(!e)return;const {error}=await sb.rpc('log_exercise',{p_workout:w.id,p_ex:e.id,p_sets:e.sets||[],p_done:!!e.done,p_note:e.note||''});delete cT[k];toast(error?'Not saved: '+error.message:'Saved');},700);}
 async function cLoad(){const {data,error}=await sb.rpc('my_view');if(error){toast('Couldn’t load: '+error.message);return;}S.cv=data;render();
-  if(data&&data.runna&&data.runna.updated&&!S.rnAuto&&Date.now()-Date.parse(data.runna.updated)>3*3600e3){S.rnAuto=1;try{const r=await sb.functions.invoke('runna-sync',{body:{action:'refresh',tz:new Date().getTimezoneOffset()}});if(r&&r.data&&r.data.ok){const v=await sb.rpc('my_view');if(!v.error){S.cv=v.data;render();}}}catch(e){}}}
+  if(data&&data.runna&&data.runna.updated&&!S.rnAuto&&Date.now()-Date.parse(data.runna.updated)>3600e3){S.rnAuto=1;try{const r=await sb.functions.invoke('runna-sync',{body:{action:'refresh',tz:new Date().getTimezoneOffset()}});if(r&&r.data&&r.data.ok){const v=await sb.rpc('my_view');if(!v.error){S.cv=v.data;render();}}}catch(e){}}}
 /* ===================== Dec 2026: messaging, push, compliance, guided runs, PRs, sequencing, form checks ===================== */
 const nowZ=()=>new Date().toISOString().slice(0,19)+'Z';
 function agoT(z){if(!z)return '';const d=new Date(z),s=(Date.now()-d)/1000;if(s<60)return 'just now';if(s<3600)return Math.floor(s/60)+'m ago';if(s<86400)return Math.floor(s/3600)+'h ago';if(s<6*86400)return d.toLocaleDateString('en-US',{weekday:'short'});return d.toLocaleDateString('en-US',{month:'short',day:'numeric'});}
@@ -1821,6 +1821,7 @@ function cmpSet(){return Object.assign({g:80,y:50,well:10,cmj:7},S.set.cmp||{});
 function exLogged(x){return !!(x.done||(x.sets||[]).some(q=>q&&(q.w||q.r||q.t)));}
 function cmpWeek(c,s,e){let plan=0,done=0;const t=todayISO();(c.workouts||[]).forEach(w=>{if(w.date<s||w.date>e||w.date>=t)return;(w.blocks||[]).forEach(b=>(b.ex||[]).forEach(x=>{plan++;if(exLogged(x))done++;}));});
   if(c.runPlan&&c.runPlan.weeks)c.runPlan.weeks.forEach(wk=>(wk.days||[]).forEach(d=>{if(!(d.mi>0)||d.iso<s||d.iso>e||d.iso>=t)return;plan++;if(runSess(c,d.iso)||(c.sessions||[]).some(x=>x.date===d.iso&&(+x.km>0||/run/i.test(x.type||''))))done++;}));
+  if(!(c.runPlan&&c.runPlan.weeks)&&c.runna&&c.runna.weeks)c.runna.weeks.forEach(wk=>(wk.days||[]).forEach(d=>{if(/^COMPLETED_NON_PLAN/.test(d.uid||'')||d.iso<s||d.iso>e||d.iso>=t)return;plan++;if(/^COMPLETED_/.test(d.uid||''))done++;}));
   return plan?{plan,done,p:done/plan}:null;}
 function cmpCls(p){const T=cmpSet();if(p==null)return '';const v=p*100;return v>=T.g?'g':v>=T.y?'y':'r';}
 function readiness(c){const T=cmpSet();const t=todayISO();const out={well:null,cmj:null,lvl:'g',why:[]};
@@ -1960,8 +1961,16 @@ document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest
 /* ===================== Dec 27 2026: run history + charts, run import, integrated calendar, block collapse, swap, finish ===================== */
 const KM2MI=0.621371;
 function cPlanAll(V){let P=V.runPlan;if((!P||!P.weeks||!P.weeks.length)&&V.runna&&V.runna.weeks&&V.runna.weeks.length)P=Object.assign({src:'runna'},V.runna);if(!P||!P.weeks)return {P:null,days:[]};
-  return {P,days:P.weeks.flatMap(w=>(w.days||[]).map(d=>Object.assign({wk:w},d))).filter(d=>d.mi>0||d.min>0||(P.src==='runna'&&d.label&&!/rest/i.test(d.label)))};}
-function cRuns(V){return (V.runs||[]).map(r=>Object.assign({},r,{mi:(+r.km||0)*KM2MI,min:+r.min||0})).filter(r=>r.mi>0).sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);}
+  return {P,days:P.weeks.flatMap(w=>(w.days||[]).map(d=>Object.assign({wk:w},d))).filter(d=>!/^COMPLETED_NON_PLAN/.test(d.uid||'')&&(d.mi>0||d.min>0||(P.src==='runna'&&d.label&&!/rest/i.test(d.label))))};}
+/* completed runs from the Runna calendar feed: summary + laps are in the event text */
+function runnaDone(R){const out=[];((R&&R.weeks)||[]).forEach(w=>(w.days||[]).forEach(d=>{if(!/^COMPLETED_/.test(d.uid||''))return;const tx=String(d.text||'');const dm=tx.match(/Distance:\s*([\d.]+)\s*(km|mi)/i);const tm=tx.match(/Time:\s*([\d:]+)/i);if(!dm||!tm)return;
+  const km=/mi/i.test(dm[2])?+dm[1]/KM2MI:+dm[1];const min=parseHMS(tm[1]);if(!(km>0)||!(min>0))return;
+  const laps=[...tx.matchAll(/^\s*([\d.]+)\s*(km|mi)\s*@\s*(\d+):(\d\d)\s*\/\s*(km|mi)/gim)].map(m=>{const lkm=/mi/i.test(m[2])?+m[1]/KM2MI:+m[1];const pace=+m[3]+m[4]/60;const pkm=/mi/i.test(m[5])?pace*KM2MI:pace;return {km:lkm,min:lkm*pkm};}).filter(l=>l.km>0);
+  const hr=tx.match(/(?:Avg(?:erage)?\s*)?(?:HR|Heart rate)[^\d]{0,12}(\d{2,3})/i);
+  out.push({id:'rn-'+d.uid,date:d.iso,km,min,type:'Run · '+String(d.label||'Run').replace(/^[^A-Za-z0-9]+/,''),laps,hr:hr?+hr[1]:undefined,src:'runna',by:'runna',note:'',link:(tx.match(/https:\/\/club\.runna\.com\/\S+/)||[])[0],desc:(tx.split(/📋 Description:/)[1]||'').split(/♻️ Laps:/)[0].trim()});}));return out;}
+function cRuns(V){const own=(V.runs||[]).map(r=>Object.assign({},r,{mi:(+r.km||0)*KM2MI,min:+r.min||0})).filter(r=>r.mi>0);
+  const rn=runnaDone(V.runna).map(r=>Object.assign(r,{mi:r.km*KM2MI})).filter(r=>!own.some(o=>o.date===r.date&&Math.abs((+o.km||0)-r.km)<0.4));
+  return own.concat(rn).sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);}
 const rPace=r=>r.mi>0&&r.min>0?r.min/r.mi:null;
 const rLabel=r=>String(r.type||'Run').replace(/^Run · /,'');
 
@@ -2029,15 +2038,15 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
   if(d.r8==='del'){if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Tap again to delete';return;}const {error}=await sb.rpc('delete_run',{p_id:S.rlog.edit});toast(error?'Couldn’t delete: '+error.message:'Run deleted');S.rlog=null;S.rOpen=null;await cLoad();}});
 
 /* ---------- run charts ---------- */
-function lapChart(r){const L=(r.laps||[]).map(l=>({mi:(+l.km||0)*KM2MI,min:+l.min||0,hr:l.hr,n:l.n})).filter(l=>l.mi>0.02&&l.min>0);if(!L.length)return '<div class="note" style="margin:6px 0">No laps on this run. Import the watch file to see lap splits.</div>';
+function lapChart(r){const L=(r.laps||[]).map(l=>({mi:(+l.km||0)*KM2MI,min:+l.min||0,hr:l.hr,n:l.n})).filter(l=>l.mi>0.02&&l.min>0);if(!L.length)return '<div class="note" style="margin:6px 0">No laps on this run.</div>';
   const P=L.map(l=>l.min/l.mi);const lo=Math.min(...P),hi=Math.max(...P);const rg=Math.max(0.25,hi-lo);const W=300,H=120,bw=W/L.length;const avg=r.min/r.mi;
   const bars=L.map((l,i)=>{const hgt=20+(1-(P[i]-lo)/rg)*85;const fast=P[i]<=avg;return '<rect x="'+(i*bw+1).toFixed(1)+'" y="'+(H-hgt).toFixed(1)+'" width="'+Math.max(2,bw-2).toFixed(1)+'" height="'+hgt.toFixed(1)+'" rx="2" class="'+(fast?'f':'s')+'"><title>Lap '+(i+1)+': '+l.mi.toFixed(2)+' mi · '+pc(P[i])+'/mi'+(l.hr?' · '+l.hr+' bpm':'')+'</title></rect>';}).join('');
   const ay=H-(20+(1-(avg-lo)/rg)*85);
   return '<div class="r8-lc"><div class="note">Lap pace · taller = faster · line = average '+pc(avg)+'/mi</div><svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" class="r8-bars" role="img" aria-label="Pace for each lap">'+bars+'<line x1="0" x2="'+W+'" y1="'+ay.toFixed(1)+'" y2="'+ay.toFixed(1)+'" class="avg"/></svg>'
    +'<table class="r8-lt"><thead><tr><th>Lap</th><th>Dist</th><th>Time</th><th>Pace</th>'+(L.some(l=>l.hr)?'<th>HR</th>':'')+'</tr></thead><tbody>'+L.map((l,i)=>'<tr><td>'+esc(l.n||String(i+1))+'</td><td>'+l.mi.toFixed(2)+'</td><td>'+hms(l.min)+'</td><td><b class="'+(P[i]<=avg?'f':'s')+'">'+pc(P[i])+'</b></td>'+(L.some(x=>x.hr)?'<td>'+(l.hr||'–')+'</td>':'')+'</tr>').join('')+'</tbody></table></div>';}
 function runRow(r,plan){const op=S.rOpen===r.id;const pce=rPace(r);
-  return '<div class="r8-run'+(op?' open':'')+'"><button type="button" class="r8-rh" data-r8run="'+esc(r.id)+'" aria-expanded="'+op+'"><span class="cl-date"><b>'+pD(r.date).getUTCDate()+'</b>'+pD(r.date).toLocaleDateString('en-US',{timeZone:'UTC',month:'short'})+'</span><span class="cl-main"><b>'+esc(rLabel(r))+'</b><span class="note">'+r.mi.toFixed(2)+' mi · '+hms(r.min)+(pce?' · '+pc(pce)+'/mi':'')+(r.hr?' · ♥ '+Math.round(r.hr):'')+'</span>'+(plan?'<span class="note r8-pl">Planned: '+esc(plan.label)+(plan.mi>0?' · '+plan.mi+' mi':'')+'</span>':'')+'</span><span class="r8-chev" aria-hidden="true">'+((r.laps||[]).length?(r.laps.length+' laps '):'')+(op?'▾':'▸')+'</span></button>'
-   +(op?'<div class="r8-rb">'+lapChart(r)+(r.note?'<div class="cl-cue" style="margin-top:6px">'+esc(r.note)+'</div>':'')+(r.by==='client'?'<div class="row" style="margin-top:8px"><button class="btn sm" type="button" data-r8edit="'+esc(r.id)+'">Edit</button></div>':'')+'</div>':'')+'</div>';}
+  return '<div class="r8-run'+(op?' open':'')+'"><button type="button" class="r8-rh" data-r8run="'+esc(r.id)+'" aria-expanded="'+op+'"><span class="cl-date"><b>'+pD(r.date).getUTCDate()+'</b>'+pD(r.date).toLocaleDateString('en-US',{timeZone:'UTC',month:'short'})+'</span><span class="cl-main"><b>'+esc(rLabel(r))+'</b><span class="note">'+r.mi.toFixed(2)+' mi · '+hms(r.min)+(pce?' · '+pc(pce)+'/mi':'')+(r.hr?' · ♥ '+Math.round(r.hr):'')+'</span>'+(plan&&r.src!=='runna'?'<span class="note r8-pl">Planned: '+esc(plan.label)+(plan.mi>0?' · '+plan.mi+' mi':'')+'</span>':'')+'</span><span class="r8-chev" aria-hidden="true">'+(r.src==='runna'?'Runna · ':'')+((r.laps||[]).length?(r.laps.length+' laps '):'')+(op?'▾':'▸')+'</span></button>'
+   +(op?'<div class="r8-rb">'+lapChart(r)+(r.desc?'<details class="r8-desc"><summary class="note">The plan for this run</summary><div class="cl-cue" style="white-space:pre-line">'+esc(r.desc)+'</div></details>':'')+(r.note?'<div class="cl-cue" style="margin-top:6px">'+esc(r.note)+'</div>':'')+(r.link?'<a class="cl-lnk r8-rl" href="'+esc(r.link)+'" target="_blank" rel="noopener noreferrer">Open in Runna ↗</a>':'')+(r.by==='client'?'<div class="row" style="margin-top:8px"><button class="btn sm" type="button" data-r8edit="'+esc(r.id)+'">Edit</button></div>':'')+'</div>':'')+'</div>';}
 function weeklyMiles(V,t,n){const R=cRuns(V);const {days}=cPlanAll(V);const W=[];for(let i=n-1;i>=0;i--){const m=addD(cMon(t),-7*i);const e=addD(m,6);W.push({m,act:R.filter(r=>r.date>=m&&r.date<=e).reduce((a,r)=>a+r.mi,0),plan:days.filter(d=>d.iso>=m&&d.iso<=e).reduce((a,d)=>a+(+d.mi||0),0)});}return W;}
 function cRunProgress(V,t){const R=cRuns(V);const {P,days}=cPlanAll(V);if(!R.length&&!days.length)return '';
   const W=weeklyMiles(V,t,12);const thisW=W[W.length-1],lastW=W[W.length-2]||{act:0};const l4=W.slice(-5,-1);const avg4=l4.reduce((a,w)=>a+w.act,0)/4;const longest=R.filter(r=>r.date>addD(t,-84)).reduce((a,r)=>Math.max(a,r.mi),0);
@@ -2051,7 +2060,7 @@ function cRunProgress(V,t){const R=cRuns(V);const {P,days}=cPlanAll(V);if(!R.len
       +'<polyline points="'+PR.map((r,i)=>X(i)+','+Y(rPace(r))).join(' ')+'"/>'+PR.map((r,i)=>'<circle cx="'+X(i)+'" cy="'+Y(rPace(r))+'" r="'+(2.5+Math.min(4,r.mi/3)).toFixed(1)+'"><title>'+fmtD(r.date)+' · '+esc(rLabel(r))+' · '+r.mi.toFixed(1)+' mi @ '+pc(rPace(r))+'</title></circle>').join('')+'</svg><div class="note">Fastest '+pc(lo)+'/mi · slowest '+pc(hi)+'/mi · dot size = distance · oldest on the left</div></div>';}
   const byDate={};days.forEach(d=>{byDate[d.iso]=d;});
   const shown=S.rAll?R:R.slice(0,8);
-  h+='<div class="cl-blk"><div class="cl-pad" style="padding-bottom:0"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">Run history</h3><button class="btn sm pri" type="button" data-r8open="">+ Log a run</button></div><div class="note">Tap a run to see its laps.</div></div>'
+  h+='<div class="cl-blk"><div class="cl-pad" style="padding-bottom:0"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">Run history</h3><button class="btn sm pri" type="button" data-r8open="">+ Log a run</button></div><div class="note">Tap a run to see its laps.'+(V.runna?' Runs you finish in Runna show up here on their own.':'')+'</div></div>'
    +(R.length?shown.map(r=>runRow(r,byDate[r.date])).join('')+(R.length>8?'<button type="button" class="cl-lnk r8-more" data-r8all>'+(S.rAll?'Show fewer':'Show all '+R.length+' runs')+'</button>':''):'<div class="cl-pad note">No runs logged yet. Use <b>Start guided run</b> on the Run tab, or <b>+ Log a run</b> to add one (you can import your watch file to bring in laps).</div>')+'</div>';
   const missed=days.filter(d=>d.iso<t&&d.iso>=addD(t,-28)&&!R.some(r=>r.date===d.iso));if(missed.length&&R.length)h+='<div class="note" style="margin:6px 2px 0">'+missed.length+' planned run'+(missed.length>1?'s':'')+' in the last 4 weeks '+(missed.length>1?'have':'has')+' no run logged.</div>';
   return h;}
