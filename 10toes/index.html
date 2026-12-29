@@ -62,6 +62,9 @@ section{padding:72px 0}
 .step{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:22px}
 .step:before{counter-increment:s;content:"0" counter(s);font:900 34px Archivo,Inter,sans-serif;font-stretch:80%;color:var(--acc);display:block;margin-bottom:6px}
 .step h3{font-size:21px;font-weight:800;margin-bottom:6px}.step p{margin:0;color:var(--mut);font-size:15px}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}@media(max-width:600px){.duo{grid-template-columns:1fr}}
+.duo figure{margin:0;border-radius:var(--r);overflow:hidden;position:relative;aspect-ratio:4/3;background:#ddd}.duo img{width:100%;height:100%;object-fit:cover;display:block}
+.duo figcaption{position:absolute;left:12px;bottom:12px;background:rgba(14,17,22,.82);color:#fff;font-size:13px;font-weight:600;padding:6px 10px;border-radius:999px}
 /* app */
 .app{background:var(--ink);color:#fff}
 .appgrid{display:grid;grid-template-columns:1.1fr .9fr;gap:40px;align-items:center}
@@ -155,6 +158,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
     <div class="step"><h3>Train</h3><p>Your program lands in the app: workouts, videos, run plan and calendar. Log sets, swap an exercise, or move a session when life happens.</p></div>
     <div class="step"><h3>Adjust</h3><p>I see every note, check-in and form-check video, and adjust your plan as you go. We retest to prove it's working.</p></div>
   </div>
+  <div class="duo"><figure><img src="forceplate.jpg" alt="Luke running a countermovement jump test on Hawkin force plates" loading="lazy" style="object-position:50% 45%"><figcaption>Force-plate testing</figcaption></figure><figure><img src="coaching.jpg" alt="Luke coaching an athlete through a movement cue" loading="lazy" style="object-position:35% 40%"><figcaption>Coaching every rep</figcaption></figure></div>
 </div></section>
 
 <section class="app" id="app"><div class="wrap appgrid">
