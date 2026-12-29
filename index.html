@@ -370,6 +370,10 @@ i.r.ran{background:var(--blue);border-radius:2px}i.r.rmiss{box-shadow:inset 0 0 
 .r8-imp{display:flex;flex-direction:column;gap:2px;margin:12px 0 6px;padding:12px;border:1.5px dashed var(--blue);border-radius:12px;font-weight:700;color:var(--blue);cursor:pointer;position:relative;overflow:hidden}.r8-imp .note{font-weight:400}
 .r8-ok{color:var(--ok)!important;margin-bottom:4px}
 .r8-f{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.ld.new{box-shadow:inset 3px 0 0 var(--orange)}.ld.archived{opacity:.65}
+.ld-body{margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
+.ld-f{display:grid;grid-template-columns:140px 1fr;gap:10px;padding:4px 0;font-size:14px}.ld-f span{color:var(--mut)}.ld-f div{white-space:pre-wrap}
+@media(max-width:600px){.ld-f{grid-template-columns:1fr;gap:0}}
 </style>
 </head>
 <body>
@@ -384,7 +388,7 @@ i.r.ran{background:var(--blue);border-radius:2px}i.r.rmiss{box-shadow:inset 0 0 
 {
 const $=s=>document.querySelector(s);
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const TABS=[['brief','Daily Brief'],['msgs','Messages'],['build','Build'],['runplans','Run plans'],['workout','Log'],['session','Group session'],['ams','AMS'],['import','Import'],['settings','Settings']];
+const TABS=[['brief','Daily Brief'],['msgs','Messages'],['leads','Applications'],['build','Build'],['runplans','Run plans'],['workout','Log'],['session','Group session'],['ams','AMS'],['import','Import'],['settings','Settings']];
 const TYPES={teen:'Teen athlete',adult:'Adult fitness',runner:'Adult runner'};
 const DEFAULT_SET={groups:['Private','HS group'],videos:{},sessionMin:60,unit:'lb',swc:0.2,baseN:6,
   keyMetric:{teen:'Jump Height',adult:'Jump Height',runner:'mRSI'},
@@ -734,7 +738,7 @@ function viewBrief(){
   h+='<div class="g2"><div class="card"><h3>Today</h3>'+(today.length||runs.length?'<div class="scroll"><table><tbody>'+today.map(([c,w])=>{const st=wStats(w);return '<tr><td><b>'+esc(c.name)+'</b></td><td>'+esc(w.title||'Workout')+'</td><td class="n">'+(st.done?'<span class="pill g">'+st.done+'/'+st.plan+' sets</span>':'<span class="note">not started</span>')+'</td><td class="n"><a class="btn sm" style="text-decoration:none" href="#workout" data-open="'+esc(c.id)+'" data-wopen="'+esc(w.id)+'">Log</a></td></tr>';}).join('')+runs.map(([c,d])=>{const se=runSess(c,d.iso);return '<tr><td><b>'+esc(c.name)+'</b></td><td>Run · '+esc(d.label)+' · '+d.mi+' mi</td><td class="n">'+(se?'<span class="pill g">logged</span>':'<span class="note">not logged</span>')+'</td><td class="n"><a class="btn sm" style="text-decoration:none" href="#run" data-open="'+esc(c.id)+'">Log</a></td></tr>';}).join('')+'</tbody></table></div>':'<div class="note" style="margin-top:6px">Nothing scheduled today. Add workouts on the Build tab.</div>')+'</div>';
   const need=list.filter(c=>daysLeft(c)<=2);
   h+='<div class="card"><h3>Needs programming</h3>'+(need.length?'<div class="note">Two days or less of workouts left on their calendar.</div><div class="row" style="margin-top:8px">'+need.map(c=>'<a class="pill o" style="text-decoration:none" href="#build" data-bt="c:'+esc(c.id)+'">'+esc(c.name)+' · '+daysLeft(c)+' d</a>').join('')+'</div>':'<div class="note" style="margin-top:6px">Everyone has more than two days of workouts ahead.</div>')+'</div></div>';
-  h+='<div class="g2">'+msgBriefCard(list)+cmpBriefCard(list)+'</div>'+seqCard(list);
+  h+=leadsBriefCard()+'<div class="g2">'+msgBriefCard(list)+cmpBriefCard(list)+'</div>'+seqCard(list);
   h+=notesCard(list);
   h+='<div class="card scroll" style="padding:0 0 4px"><table><thead><tr><th rowspan="2">Client</th><th colspan="4" class="n" style="text-align:center">Exercises completed</th><th rowspan="2" class="n">Days left<div class="note" style="font-weight:400">to last workout</div></th><th colspan="2" style="text-align:center">Check-in alerts</th><th rowspan="2">Flags</th></tr><tr>'+wk.map(w=>'<th class="n">'+wkLabel(w)+'</th>').join('')+'<th>Yesterday</th><th>Today</th></tr></thead><tbody>'
    +list.map(c=>{const fl=flags(c);const dl_=daysLeft(c);return '<tr><td><a class="lk" href="#client" data-open="'+esc(c.id)+'">'+esc(c.name)+'</a><div class="note">'+TYPES[c.type]+(c.group?' · '+esc(c.group):'')+'</div></td>'+wk.map(w=>{const n=exCompleted(c,w);return '<td class="n">'+(n||'<span class="note">–</span>')+'</td>';}).join('')+'<td class="n">'+(dl_?dl_:'<span class="pill o">0</span>')+'</td><td>'+alertCell(c,y)+'</td><td>'+alertCell(c,t)+'</td><td>'+(fl.length?fl.map(x=>'<span class="pill '+x[0]+'">'+esc(x[1])+'</span>').join(''):'<span class="note">—</span>')+'</td></tr>';}).join('')+'</tbody></table></div>';
@@ -1331,9 +1335,9 @@ function viewRunplans(){return '<div class="head" style="margin-bottom:8px"><div
 
 function render(){
   if(S.auth||S.cmode){rpbShow(false);$('#tabs').innerHTML='';$('#counts').innerHTML='';const sn=document.querySelector('#subnav');if(sn)sn.innerHTML='';$('#view').innerHTML=S.auth?authHTML():clientHTML();return;}
-  const VIEWS={runplans:viewRunplans,routines:viewRoutines,brief:viewBrief,build:viewBuild,session:viewSession,client:viewClient,workout:viewWorkout,run:viewRun,ams:viewAms,loadmon:viewLoadmon,volume:viewVolume,fpdash:viewFpdash,heat:viewHeat,library:viewLibrary,blocks:viewBlocks,wear:viewWear,lead:viewLeadAll,import:viewImport,settings:viewSettings,msgs:viewMsgs,team:viewTeam};
+  const VIEWS={runplans:viewRunplans,routines:viewRoutines,brief:viewBrief,build:viewBuild,session:viewSession,client:viewClient,workout:viewWorkout,run:viewRun,ams:viewAms,loadmon:viewLoadmon,volume:viewVolume,fpdash:viewFpdash,heat:viewHeat,library:viewLibrary,blocks:viewBlocks,wear:viewWear,lead:viewLeadAll,import:viewImport,settings:viewSettings,msgs:viewMsgs,team:viewTeam,leads:viewLeads};
   S.view=(location.hash||'#brief').slice(1);if(S.view==='roster')S.view='brief';if(!VIEWS[S.view])S.view='brief';const tabOn=PARENT[S.view]||S.view;
-  const mu=mUnreadAll();$('#tabs').innerHTML=TABS.map(t=>'<a href="#'+t[0]+'" class="'+(t[0]===tabOn?'on':'')+'">'+t[1]+(t[0]==='msgs'&&mu?' <span class="m7-badge">'+mu+'</span>':'')+'</a>').join('');
+  const mu=mUnreadAll();$('#tabs').innerHTML=TABS.map(t=>'<a href="#'+t[0]+'" class="'+(t[0]===tabOn?'on':'')+'">'+t[1]+(t[0]==='msgs'&&mu?' <span class="m7-badge">'+mu+'</span>':'')+(t[0]==='leads'&&leadsNew()?' <span class="m7-badge">'+leadsNew()+'</span>':'')+'</a>').join('');
   const cs=Object.values(S.clients);const fl=cs.filter(c=>flags(c).some(f=>f[0]!=='g')).length;
   $('#counts').innerHTML=[['Clients',cs.length],['Teens',cs.filter(c=>c.type==='teen').length],['Adults',cs.filter(c=>c.type!=='teen').length],['Flagged',fl]].map(x=>'<div><b>'+x[1]+'</b><span>'+x[0]+'</span></div>').join('');
   const ae=document.activeElement;let keep=null;if(ae&&$('#view').contains(ae)&&/INPUT|TEXTAREA/.test(ae.tagName)){const at=['data-ws','data-wf','data-wb','data-wt','data-rl','data-pf','data-pp','data-pd','data-tm','data-eb','data-ee','data-ef','data-bk','id'].find(a=>ae.getAttribute(a));if(at)keep={at,v:ae.getAttribute(at),val:ae.value,ss:ae.selectionStart,se:ae.selectionEnd};}
@@ -2122,6 +2126,38 @@ function finOverlay(){const F=S.cfin;if(!F)return '';const rm=matchMedia('(prefe
    +(F.prs.length?'<div class="r8-prl">🏆 New PR'+(F.prs.length>1?'s':'')+': '+esc(F.prs.join(', '))+'</div>':'')+(F.wk?'<div class="r8-wk">'+Math.min(F.wkDone,F.wk)+' of '+F.wk+' workouts done this week</div>':'')
    +'<button class="btn pri" type="button" data-cfx style="width:100%;margin-top:14px;padding:13px">Done</button></div></div>';}
 
+/* ===================== Dec 29 2026: 10toes site applications (leads) ===================== */
+S.leads=S.leads||{};
+const LEAD_ST={new:'New',contacted:'Contacted',client:'Became a client',archived:'Archived'};
+function leadsList(){return Object.values(S.leads).filter(l=>l&&l.id).sort((a,b)=>a.at<b.at?1:-1);}
+function leadsNew(){return leadsList().filter(l=>(l.status||'new')==='new').length;}
+function saveLead(l){if(db)db.doc('leads/'+l.id).set(JSON.parse(JSON.stringify(l))).catch(e=>toast('Couldn’t save: '+(e.message||e)));render();}
+function leadCard(l){const st=l.status||'new';const minor=/high school|middle school/i.test(l.age||'');const op=S.leadOpen===l.id||st==='new';
+  const fld=(k,v)=>v?'<div class="ld-f"><span>'+k+'</span><div>'+esc(v)+'</div></div>':'';
+  return '<div class="card ld '+st+'"><div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px"><div><b style="font-size:16px">'+esc(l.name)+'</b>'+(st==='new'?' <span class="m7-badge">New</span>':'')+'<div class="note">'+esc([l.track,l.age,l.where].filter(Boolean).join(' · '))+'</div><div class="note">Applied '+esc(agoT(l.at))+' via '+esc(l.src||'website')+'</div></div><span class="pill">'+esc(LEAD_ST[st]||st)+'</span></div>'
+   +(op?'<div class="ld-body">'+(minor?fld('Parent/guardian',l.parent):'')+'<div class="ld-f"><span>'+(minor?'Parent email':'Email')+'</span><div><a href="mailto:'+esc(l.email)+'">'+esc(l.email)+'</a></div></div>'
+     +(l.phone?'<div class="ld-f"><span>Phone</span><div><a href="tel:'+esc(l.phone)+'">'+esc(l.phone)+'</a></div></div>':'')+fld(l.track==='Runner'?'Running background':'Sport',l.sport)+fld('Goal race',l.race)+fld('Goals',l.goals)+fld('Injuries',l.injury)+fld('Heard about me',l.heard)
+     +'<div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><a class="btn pri sm" style="text-decoration:none" href="mailto:'+esc(l.email)+'?subject='+encodeURIComponent('Training with Luke · 10toes Training')+'&body='+encodeURIComponent('Hi '+(minor&&l.parent?l.parent:l.name).split(' ')[0]+',\n\nThanks for applying to train with me! ')+'" data-ldmail="'+esc(l.id)+'">Email</a>'
+     +(st!=='contacted'&&st!=='client'?'<button class="btn sm" type="button" data-ld="contacted" data-id="'+esc(l.id)+'">Mark contacted</button>':'')
+     +(st!=='client'?'<button class="btn sm" type="button" data-ld="client" data-id="'+esc(l.id)+'">Add as client</button>':(l.cid&&S.clients[l.cid]?'<a class="btn sm" style="text-decoration:none" href="#client" data-open="'+esc(l.cid)+'">Open client</a>':''))
+     +(st!=='archived'?'<button class="btn sm" type="button" data-ld="archived" data-id="'+esc(l.id)+'">Archive</button>':'<button class="btn sm" type="button" data-ld="new" data-id="'+esc(l.id)+'">Restore</button>')+'</div></div>'
+    :'<button type="button" class="cl-lnk" data-ldopen="'+esc(l.id)+'" style="margin-top:6px">Show details</button>')+'</div>';}
+function viewLeads(){const L=leadsList();const f=S.leadF||'open';const shown=L.filter(l=>f==='all'?true:f==='open'?!['archived','client'].includes(l.status||'new'):(l.status||'new')===f);
+  let h='<div class="head"><div><h2>Applications</h2><div class="sub">From your 10toes Training site: <a href="'+esc(SITE_URL)+'" target="_blank" rel="noopener">'+esc(SITE_URL.replace(/^https:\/\//,''))+'</a>. New ones also send you a notification.</div></div><div class="row"><div class="nb-seg">'+[['open','Open'],['client','Clients'],['archived','Archived'],['all','All']].map(x=>'<button type="button" class="'+(x[0]===f?'on':'')+'" data-ldf="'+x[0]+'">'+x[1]+'</button>').join('')+'</div></div></div>';
+  return h+(shown.length?shown.map(leadCard).join(''):'<div class="empty">'+(L.length?'Nothing here.':'No applications yet. Share your site link in your Instagram bio.')+'</div>');}
+function leadsBriefCard(){const n=leadsNew();if(!n)return '';const L=leadsList().filter(l=>(l.status||'new')==='new').slice(0,4);
+  return '<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><div><h3 style="margin:0">New applications <span class="m7-badge">'+n+'</span></h3><div class="note">'+L.map(l=>esc(l.name)+(l.track?' · '+esc(l.track):'')).join(' — ')+'</div></div><a class="btn pri sm" style="text-decoration:none" href="#leads">Review</a></div></div>';}
+const SITE_URL='https://lucasglancy-ui.github.io/client-performance-lab/10toes/';
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-ld],[data-ldopen],[data-ldf],[data-ldmail]');if(!b||S.cmode)return;const d=b.dataset;
+  if(d.ldf){S.leadF=d.ldf;render();return;}if(d.ldopen){S.leadOpen=d.ldopen;render();return;}
+  if(d.ldmail){const l=S.leads[d.ldmail];if(l&&(l.status||'new')==='new'){l.status='contacted';l.contacted=nowZ();saveLead(l);}return;}
+  const l=S.leads[d.id];if(!l)return;
+  if(d.ld==='client'){const minor=/high school|middle school/i.test(l.age||'');const c=newClient(l.name,minor?'teen':(l.track==='Runner'?'runner':'adult'),'Private');
+    c.sport=l.track==='Runner'?'Running':(l.sport||'');if(l.track==='Runner')c.runner=true;
+    c.notes=['From 10toes application '+fmtD(String(l.at).slice(0,10),{year:'numeric'}),minor&&l.parent?'Parent/guardian: '+l.parent:'',(minor?'Parent email: ':'Email: ')+l.email,l.phone?'Phone: '+l.phone:'',l.sport?'Sport/background: '+l.sport:'',l.race?'Goal race: '+l.race:'',l.goals?'Goals: '+l.goals:'',l.injury?'Injuries: '+l.injury:''].filter(Boolean).join('\n');
+    S.clients[c.id]=c;saveClient(c,true);l.status='client';l.cid=c.id;saveLead(l);toast(c.name+' added as a client');return;}
+  l.status=d.ld;if(d.ld==='contacted')l.contacted=nowZ();saveLead(l);});
+
 function clientEvents(){cDragInit();
   document.addEventListener('click',async e=>{if(!S.cv)return;const b=e.target.closest('button,[data-cw]');if(!b)return;const d=b.dataset;
     if(S.cDragged&&Date.now()-S.cDragged<500)return;
@@ -2221,6 +2257,7 @@ async function boot(){
   db.collection('blocks').onSnapshot(s=>{s.docs.forEach(d=>{if(!saveT['b:'+d.id])S.blocks[d.id]=JSON.parse(JSON.stringify(d.data()));});Object.keys(S.blocks).forEach(id=>{if(!s.docs.some(d=>d.id===id)&&!s.metadata.hasPendingWrites&&!s.metadata.fromCache)delete S.blocks[id];});render();},()=>{});
   db.collection('programs').onSnapshot(s=>{s.docs.forEach(d=>{if(!saveT['p:'+d.id])S.lib[d.id]=JSON.parse(JSON.stringify(d.data()));});Object.keys(S.lib).forEach(id=>{if(!s.docs.some(d=>d.id===id)&&!s.metadata.hasPendingWrites&&!s.metadata.fromCache)delete S.lib[id];});render();},()=>{});
   db.collection('k1080').onSnapshot(s=>{s.docs.forEach(d=>S.k1080[d.id]=JSON.parse(JSON.stringify(d.data().rows||[])));render();},()=>{});
+  db.collection('leads').onSnapshot(s=>{S.leads={};s.docs.forEach(d=>{S.leads[d.id]=JSON.parse(JSON.stringify(d.data()||{}));});render();},()=>{});
   db.collection('msgs').onSnapshot(s=>{s.docs.forEach(d=>{const v=JSON.parse(JSON.stringify(d.data()||{}));const old=S.msgs[d.id];if(old&&old.list)(old.list||[]).filter(m=>String(m.id||'').startsWith('tmp')&&!(v.list||[]).some(x=>x.by===m.by&&x.text===m.text)).forEach(m=>{(v.list=v.list||[]).push(m);});S.msgs[d.id]=v;});render();},()=>{});
   db.collection('fp').onSnapshot(s=>{s.docs.forEach(d=>S.fp[d.id]=JSON.parse(JSON.stringify(d.data().rows||[])));render();},()=>{});
   db.doc('settings/main').onSnapshot(s=>{if(s.exists){S.set=Object.assign(JSON.parse(JSON.stringify(DEFAULT_SET)),JSON.parse(JSON.stringify(s.data())));if(S.set.keepMetrics===OLD_KEEP)S.set.keepMetrics=DEFAULT_SET.keepMetrics;}render();},()=>{});
