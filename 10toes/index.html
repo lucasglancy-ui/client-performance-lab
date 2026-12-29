@@ -8,6 +8,7 @@
 <meta property="og:title" content="10toes Training · Coach Luke Glancy">
 <meta property="og:description" content="Run faster, play faster, stay healthy. Coaching for runners and team-sport athletes, in person or remote.">
 <meta name="theme-color" content="#0e1116">
+<meta property="og:image" content="https://lucasglancy-ui.github.io/client-performance-lab/10toes/luke.jpg">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230e1116'/%3E%3Ctext x='32' y='42' font-family='Arial Black,Arial' font-weight='900' font-size='26' text-anchor='middle' fill='%23ff5a1f'%3E10%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,500..900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -39,6 +40,9 @@ section{padding:72px 0}
 .hero .cta{display:flex;gap:12px;flex-wrap:wrap;position:relative}
 .creds{display:flex;flex-wrap:wrap;gap:8px;margin-top:36px;position:relative}
 .creds span{font-size:13px;font-weight:600;padding:7px 12px;border-radius:999px;background:var(--ink2);color:#dfe2e7;border:1px solid #2a313c}
+.shot{margin:34px 0 0;border-radius:var(--r);overflow:hidden;aspect-ratio:16/10;background:#ddd}
+.shot img{width:100%;height:100%;object-fit:cover;object-position:55% 60%;display:block}
+@media(max-width:600px){.shot{aspect-ratio:4/3}}
 /* tracks */
 .tracks{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:34px}
 @media(max-width:760px){.tracks{grid-template-columns:1fr}}
@@ -77,8 +81,8 @@ section{padding:72px 0}
 /* about */
 .about{display:grid;grid-template-columns:.8fr 1.2fr;gap:40px;align-items:start}
 @media(max-width:860px){.about{grid-template-columns:1fr}}
-.portrait{aspect-ratio:4/5;border-radius:var(--r);background:linear-gradient(160deg,#1a1f27,#0e1116);color:#fff;display:flex;flex-direction:column;justify-content:flex-end;padding:24px;position:relative;overflow:hidden}
-.portrait:before{content:"LG";position:absolute;right:-10px;top:-30px;font:900 220px/1 Archivo,Inter,sans-serif;font-stretch:75%;color:rgba(255,90,31,.18)}
+.portrait{aspect-ratio:4/5;border-radius:var(--r);background:#1a1f27 url(luke.jpg) center/cover no-repeat;color:#fff;display:flex;flex-direction:column;justify-content:flex-end;padding:24px;position:relative;overflow:hidden}
+.portrait:before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 55%,rgba(14,17,22,.85))}
 .portrait b{font:900 30px Archivo,Inter,sans-serif;font-stretch:85%;text-transform:uppercase;position:relative}.portrait span{color:#c9cdd4;position:relative}
 .about p{font-size:17px;margin:0 0 14px}
 .facts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}
@@ -130,6 +134,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 <section id="who"><div class="wrap">
   <div class="eyebrow">Who I coach</div>
   <h2 style="margin-top:10px">Two kinds of athletes.<br>One standard.</h2>
+  <figure class="shot"><img src="sprint.jpg" alt="Luke coaching a lacrosse athlete through a resisted sprint on the 1080 Sprint at Bando Performance" loading="lazy" width="1600" height="939"></figure>
   <div class="tracks">
     <article class="track run"><span class="tag">Runners</span><h3>Run your best race, healthy</h3>
       <ul><li>A run plan built around your race, your paces and your weekly schedule</li><li>Strength, plyometrics and movement work that make you more durable, not more tired</li><li>Every run, lap split and session in one app, with pace targets and voice-guided runs</li><li>Already on Runna? Your completed runs and laps sync straight in</li></ul>
@@ -172,7 +177,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 </div></section>
 
 <section id="about"><div class="wrap about">
-  <div class="portrait"><b>Luke Glancy</b><span>CSCS · Founder, 10toes Training</span></div>
+  <div class="portrait" role="img" aria-label="Coach Luke Glancy at Bando Performance"><b>Luke Glancy</b><span>CSCS · Founder, 10toes Training</span></div>
   <div><div class="eyebrow">About your coach</div><h2 style="margin:10px 0 20px">Hi, I'm Luke.</h2>
     <p>I'm a Senior Strength &amp; Conditioning Coach at Bando Performance and an Assistant Strength &amp; Conditioning Coach with the Boston Fleet of the PWHL. Over the last 5+ years I've coached youth, high school, college and professional athletes across a lot of sports.</p>
     <p>I played Division I baseball at Tulane, and going through rehab as a college athlete is what pulled me into this field. That's why return to play is such a big part of my work. I'm also a marathoner, so I know what it takes to balance mileage, strength and a life outside training.</p>
