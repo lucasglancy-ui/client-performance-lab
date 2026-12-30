@@ -374,6 +374,7 @@ i.r.ran{background:var(--blue);border-radius:2px}i.r.rmiss{box-shadow:inset 0 0 
 .ld-body{margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
 .ld-f{display:grid;grid-template-columns:140px 1fr;gap:10px;padding:4px 0;font-size:14px}.ld-f span{color:var(--mut)}.ld-f div{white-space:pre-wrap}
 @media(max-width:600px){.ld-f{grid-template-columns:1fr;gap:0}}
+.rn-c{margin:0 0 10px;padding:8px 10px;border-radius:10px;background:var(--okbg)}
 </style>
 </head>
 <body>
@@ -657,10 +658,13 @@ function wPath(c,path){const w=wById(c,S.wid);const p=path.split('.');return {w,
 
 /* ---------- running plan ---------- */
 function runSess(c,isoD){return (c.sessions||[]).find(s=>s.plan===isoD);}
-function weekLogged(c,wk){const e=addD(wk.start,6);return r1((c.sessions||[]).filter(s=>s.date>=wk.start&&s.date<=e&&s.km).reduce((a,s)=>a+s.km*0.621371,0));}
+function runnaRuns(c){return c&&c.runna?runnaDone(c.runna).map(r=>Object.assign(r,{mi:r.km*KM2MI})):[];}
+function weekLogged(c,wk){const e=addD(wk.start,6);const ss=(c.sessions||[]).filter(s=>s.date>=wk.start&&s.date<=e&&s.km);const own=ss.reduce((a,s)=>a+s.km*0.621371,0);
+  const rn=runnaRuns(c).filter(r=>r.date>=wk.start&&r.date<=e&&!ss.some(s=>s.date===r.date&&Math.abs(s.km-r.km)<0.4)).reduce((a,r)=>a+r.mi,0);return r1(own+rn);}
+function runnaLine(r){const pce=r.min/r.mi;return '<div class="rn-c"><div class="row" style="gap:8px;align-items:center"><span class="pill g">Runna ✓</span><b>'+esc(rLabel(r))+'</b><span class="note">'+r.mi.toFixed(2)+' mi · '+hms(r.min)+' · '+pc(pce)+'/mi'+((r.laps||[]).length?' · '+r.laps.length+' laps':'')+'</span>'+(r.link?'<a class="note" href="'+esc(r.link)+'" target="_blank" rel="noopener noreferrer">Open in Runna ↗</a>':'')+'</div>'+((r.laps||[]).length?'<details style="margin-top:6px"><summary class="note">Laps</summary>'+lapChart(r)+'</details>':'')+'</div>';}
 function viewRun(){
   const c=cur();const cs=roster();
-  let h='<div class="head"><div><h2>Running</h2><div class="sub">'+(c&&c.runPlan?esc(c.name)+' · '+esc(c.runPlan.event||'')+' '+fmtD(c.runPlan.race,{year:'numeric'})+'. Logged runs count toward training load.':'Running plans for your runners.')+'</div></div><div class="row"><select id="cSel" style="width:auto" aria-label="Client"><option value="">Choose client</option>'+cs.map(x=>'<option value="'+esc(x.id)+'"'+(x.id===S.cid?' selected':'')+'>'+esc(x.name)+(x.runPlan?' 🏃':'')+'</option>').join('')+'</select></div></div>';
+  let h='<div class="head"><div><h2>Running</h2><div class="sub">'+(c&&c.runPlan?esc(c.name)+' · '+esc(c.runPlan.event||'')+' '+fmtD(c.runPlan.race,{year:'numeric'})+'. Logged runs count toward training load.'+(c.runna?' Runs finished in Runna show up automatically (last sync '+esc(agoT(c.runna.updated))+').':''):'Running plans for your runners.')+'</div></div><div class="row"><select id="cSel" style="width:auto" aria-label="Client"><option value="">Choose client</option>'+cs.map(x=>'<option value="'+esc(x.id)+'"'+(x.id===S.cid?' selected':'')+'>'+esc(x.name)+(x.runPlan?' 🏃':'')+'</option>').join('')+'</select></div></div>';
   if(!c)return h+'<div class="empty">Pick a client.</div>';
   const P=c.runPlan;if(!P)return h+'<div class="empty">No running plan loaded for '+esc(c.name)+'.</div>';
   const t=todayISO();let wk=P.weeks.find(w=>w.w===S.rw);if(!wk){wk=P.weeks.find(w=>t>=w.start&&t<=addD(w.start,6))||P.weeks[0];S.rw=wk.w;}
@@ -668,8 +672,10 @@ function viewRun(){
   h+='<div class="card"><div class="row" style="justify-content:space-between"><label class="f" style="flex:1 1 260px">Week<select id="rwSel">'+P.weeks.map(w=>'<option value="'+w.w+'"'+(w.w===wk.w?' selected':'')+'>Week '+w.w+' · '+fmtD(w.start)+' · '+esc(w.label||w.phase)+' · '+w.planned+' mi'+(t>=w.start&&t<=addD(w.start,6)?' (this week)':'')+'</option>').join('')+'</select></label><div class="row"><button class="btn sm" type="button" data-rwn="-1">← Prev</button><button class="btn sm" type="button" data-rwn="1">Next →</button></div></div>'
    +'<div class="row" style="margin-top:10px;gap:6px 18px"><span><b>'+wk.planned+' mi</b> <span class="note">planned</span></span><span><b>'+lg+' mi</b> <span class="note">logged</span></span><span><b>'+wk.long+' mi</b> <span class="note">long run</span></span><span class="type">'+esc(wk.phase)+'</span></div></div>';
   wk.days.filter(d=>d.mi>0).forEach(d=>{const se=runSess(c,d.iso)||{};const k=d.iso;const past=d.iso<t;
-    h+='<section class="blk"><header><h3>'+esc(d.dow)+' '+fmtD(d.iso)+' · '+esc(d.label)+'</h3><span class="row">'+(se.id?'<span class="pill g">Logged</span>':past?'<span class="pill">Not logged</span>':'')+'<span class="note">'+d.mi+' mi · ~'+Math.round(d.min)+' min</span></span></header><div class="ex"><p style="margin:0 0 10px">'+esc(d.text)+'</p>'
+    const rnD=runnaRuns(c).filter(r=>r.date===d.iso);h+='<section class="blk"><header><h3>'+esc(d.dow)+' '+fmtD(d.iso)+' · '+esc(d.label)+'</h3><span class="row">'+(se.id?'<span class="pill g">Logged</span>':rnD.length?'<span class="pill g">Ran (Runna)</span>':past?'<span class="pill">Not logged</span>':'')+'<span class="note">'+d.mi+' mi · ~'+Math.round(d.min)+' min</span></span></header><div class="ex"><p style="margin:0 0 10px">'+esc(d.text)+'</p>'+rnD.map(runnaLine).join('')
      +'<div class="form" style="grid-template-columns:repeat(auto-fill,minmax(110px,1fr))"><label class="f">Miles<input type="number" step="0.01" inputmode="decimal" data-rl="'+k+'.mi" value="'+(se.km?r1(se.km*0.621371*10)/10:'')+'" placeholder="'+d.mi+'"></label><label class="f">Minutes<input type="number" inputmode="decimal" data-rl="'+k+'.min" value="'+esc(se.min||'')+'" placeholder="'+Math.round(d.min)+'"></label><label class="f">RPE 1–10<input type="number" min="1" max="10" data-rl="'+k+'.rpe" value="'+esc(se.rpe||'')+'"></label></div><label class="f" style="margin-top:8px">Note<input data-rl="'+k+'.note" value="'+esc(se.note||'')+'" placeholder="How it felt, pain, changes"></label>'+(se.id?'<button class="btn sm" style="margin-top:8px" type="button" data-rlx="'+k+'">Clear log</button>':'')+'</div></section>';});
+  {const e=addD(wk.start,6);const pl=new Set(wk.days.filter(d=>d.mi>0).map(d=>d.iso));const other=runnaRuns(c).filter(r=>r.date>=wk.start&&r.date<=e&&!pl.has(r.date));
+   if(other.length)h+='<div class="card"><h3>Other runs this week (Runna)</h3><div class="note">Runs on days without a planned run, e.g. a run moved to another day.</div>'+other.map(r=>'<div style="margin-top:8px"><b>'+esc(pD(r.date).toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short'}))+' '+fmtD(r.date)+'</b>'+runnaLine(r)+'</div>').join('')+'</div>';}
   h+='<div class="card"><h3>Season</h3><div class="scroll"><table><thead><tr><th>Wk</th><th>Starts</th><th>Phase</th><th class="n">Planned</th><th class="n">Long</th><th class="n">Logged</th></tr></thead><tbody>'+P.weeks.map(w=>{const l=weekLogged(c,w);const cur=t>=w.start&&t<=addD(w.start,6);return '<tr'+(cur?' style="background:var(--panel)"':'')+'><td><a class="lk" href="#run" data-rw="'+w.w+'">'+w.w+'</a></td><td>'+fmtD(w.start)+'</td><td>'+esc(w.label||w.phase)+'</td><td class="n">'+w.planned+'</td><td class="n">'+w.long+'</td><td class="n">'+(l?l:w.start<=t?'—':'')+'</td></tr>';}).join('')+'</tbody></table></div><div class="note" style="margin-top:6px">Loaded from Run Plan Builder on '+fmtD(P.loaded,{year:'numeric'})+'. Edits made there later don’t copy over automatically.</div></div>';
   return h;
 }
@@ -1824,7 +1830,7 @@ function pushCoachCard(){return '<div class="card"><h3>Notifications</h3>'+pushB
 function cmpSet(){return Object.assign({g:80,y:50,well:10,cmj:7},S.set.cmp||{});}
 function exLogged(x){return !!(x.done||(x.sets||[]).some(q=>q&&(q.w||q.r||q.t)));}
 function cmpWeek(c,s,e){let plan=0,done=0;const t=todayISO();(c.workouts||[]).forEach(w=>{if(w.date<s||w.date>e||w.date>=t)return;(w.blocks||[]).forEach(b=>(b.ex||[]).forEach(x=>{plan++;if(exLogged(x))done++;}));});
-  if(c.runPlan&&c.runPlan.weeks)c.runPlan.weeks.forEach(wk=>(wk.days||[]).forEach(d=>{if(!(d.mi>0)||d.iso<s||d.iso>e||d.iso>=t)return;plan++;if(runSess(c,d.iso)||(c.sessions||[]).some(x=>x.date===d.iso&&(+x.km>0||/run/i.test(x.type||''))))done++;}));
+  if(c.runPlan&&c.runPlan.weeks)c.runPlan.weeks.forEach(wk=>(wk.days||[]).forEach(d=>{if(!(d.mi>0)||d.iso<s||d.iso>e||d.iso>=t)return;plan++;if(runSess(c,d.iso)||(c.sessions||[]).some(x=>x.date===d.iso&&(+x.km>0||/run/i.test(x.type||'')))||runnaRuns(c).some(r=>r.date===d.iso))done++;}));
   if(!(c.runPlan&&c.runPlan.weeks)&&c.runna&&c.runna.weeks)c.runna.weeks.forEach(wk=>(wk.days||[]).forEach(d=>{if(/^COMPLETED_NON_PLAN/.test(d.uid||'')||d.iso<s||d.iso>e||d.iso>=t)return;plan++;if(/^COMPLETED_/.test(d.uid||''))done++;}));
   return plan?{plan,done,p:done/plan}:null;}
 function cmpCls(p){const T=cmpSet();if(p==null)return '';const v=p*100;return v>=T.g?'g':v>=T.y?'y':'r';}
